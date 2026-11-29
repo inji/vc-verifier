@@ -15,6 +15,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_HEX_VC_CWT
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_ALG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_CRIT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_KID
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5T
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_ELEMENT_COUNT
 import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_EXP
 import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_IAT
@@ -51,6 +55,7 @@ class CwtValidator {
 
             val protectedHeader = decodeProtectedHeader(coseObj)
             validateProtectedHeader(protectedHeader)
+            validateCriticalHeaders(protectedHeader, coseObj[1])
 
             val claims = decodeCwtClaims(coseObj)
             validateCwtStructure(claims)
@@ -144,6 +149,39 @@ class CwtValidator {
         }
     }
 
+
+    // RFC 9052 section 3.1: a crit label must be understood and present in the protected header, or the message is rejected
+    private fun validateCriticalHeaders(protectedHeader: CBORObject, unprotectedHeader: CBORObject) {
+        val CRIT = CBORObject.FromObject(COSE_HEADER_CRIT)
+
+        if (unprotectedHeader.ContainsKey(CRIT)) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "crit must be in the protected header",
+                ERROR_CODE_INVALID + "CRIT"
+            )
+        }
+        val crit = protectedHeader[CRIT] ?: return
+        if (crit.type != CBORType.Array || crit.size() == 0) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "crit must be a non-empty array",
+                ERROR_CODE_INVALID + "CRIT"
+            )
+        }
+        for (label in crit.values) {
+            if (!protectedHeader.ContainsKey(label)) {
+                throw ValidationException(
+                    ERROR_INVALID_FIELD + "crit label $label is not in the protected header",
+                    ERROR_CODE_INVALID + "CRIT"
+                )
+            }
+            if (label !in SUPPORTED_HEADER_LABELS) {
+                throw ValidationException(
+                    ERROR_INVALID_FIELD + "crit label $label is not supported",
+                    ERROR_CODE_INVALID + "CRIT"
+                )
+            }
+        }
+    }
 
     private fun validateCwtStructure(claims: CBORObject) {
 
@@ -243,4 +281,8 @@ class CwtValidator {
                 credential.matches(Regex("^[0-9a-fA-F]+$"))
     }
 
+    private companion object {
+        val SUPPORTED_HEADER_LABELS =
+            setOf(COSE_HEADER_ALG, COSE_HEADER_KID, COSE_HEADER_X5T, COSE_HEADER_X5U).map { CBORObject.FromObject(it) }.toSet()
+    }
 }

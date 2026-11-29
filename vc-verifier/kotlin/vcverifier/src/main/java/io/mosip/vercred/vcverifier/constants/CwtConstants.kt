@@ -6,6 +6,7 @@ object CwtConstants {
     const val X5T_ELEMENT_COUNT = 2
 
     const val COSE_HEADER_ALG = 1
+    const val COSE_HEADER_CRIT = 2
     const val COSE_HEADER_KID = 4
     const val COSE_HEADER_X5T = 34
     const val COSE_HEADER_X5U = 35

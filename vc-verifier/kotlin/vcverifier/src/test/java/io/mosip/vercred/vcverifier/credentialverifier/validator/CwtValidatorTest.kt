@@ -234,4 +234,56 @@ class CwtValidatorTest {
         assertEquals("", result.validationErrorCode, "Error code should be empty on success")
         assertEquals("", result.validationMessage, "Message should be empty on success")
     }
+
+    private val issuerOnlyPayload = CBORObject.NewMap().apply { Add(1, "https://mosip.io") }
+
+    private fun protectedWithX5t(): CBORObject = CBORObject.NewMap().apply {
+        Add(1, -7)
+        Add(34, CBORObject.NewArray().apply { Add(-16); Add(ByteArray(32)) })
+    }
+
+    @Test
+    fun `crit naming a header label the verifier does not process should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(-70000) }); Add(-70000, 1) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit naming a label missing from the protected header should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(35) }) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit in the unprotected header should fail`() {
+        val unprotected = CBORObject.NewMap().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
+
+        val result = validator.validate(createCoseHex(protected = protectedWithX5t(), unprotected = unprotected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `empty crit should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray()) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit naming x5t that is present in the protected header should pass`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals("", result.validationErrorCode)
+    }
 }
