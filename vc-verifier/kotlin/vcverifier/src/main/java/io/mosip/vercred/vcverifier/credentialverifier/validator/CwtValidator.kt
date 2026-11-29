@@ -14,6 +14,12 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_HEX_VC_CWT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_ALG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_ELEMENT_COUNT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_EXP
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_IAT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_ISS
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_NBF
 import io.mosip.vercred.vcverifier.data.ValidationStatus
 
 import io.mosip.vercred.vcverifier.exception.ValidationException
@@ -71,7 +77,7 @@ class CwtValidator {
             )
         }
 
-        if (coseObj.size() != 4) {
+        if (coseObj.size() != COSE_SIGN1_ELEMENT_COUNT) {
             throw ValidationException(
                 ERROR_INVALID_FIELD + "COSE_Sign1 must have exactly 4 elements",
                 ERROR_CODE_INVALID + "COSE_STRUCTURE"
@@ -121,7 +127,7 @@ class CwtValidator {
             )
         }
 
-        val ALG = CBORObject.FromObject(1)
+        val ALG = CBORObject.FromObject(COSE_HEADER_ALG)
 
         if (!protectedHeader.ContainsKey(ALG)) {
             throw ValidationException(
@@ -151,7 +157,7 @@ class CwtValidator {
 
 
     private fun validateIssuer(claims: CBORObject) {
-        val ISS = CBORObject.FromObject(1)
+        val ISS = CBORObject.FromObject(CWT_CLAIM_ISS)
 
         if (!claims.ContainsKey(ISS)) {
             throw ValidationException(
@@ -180,9 +186,9 @@ class CwtValidator {
 
     private fun validateNumericDates(claims: CBORObject) {
 
-        val EXP = CBORObject.FromObject(4)
-        val NBF = CBORObject.FromObject(5)
-        val IAT = CBORObject.FromObject(6)
+        val EXP = CBORObject.FromObject(CWT_CLAIM_EXP)
+        val NBF = CBORObject.FromObject(CWT_CLAIM_NBF)
+        val IAT = CBORObject.FromObject(CWT_CLAIM_IAT)
 
         val now = System.currentTimeMillis() / 1000
 

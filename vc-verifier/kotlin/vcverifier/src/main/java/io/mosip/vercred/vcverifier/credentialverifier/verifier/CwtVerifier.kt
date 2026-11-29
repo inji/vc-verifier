@@ -6,6 +6,13 @@ import com.authlete.cose.COSESign1
 import com.authlete.cose.COSEVerifier
 import com.upokecenter.cbor.CBORObject
 import com.upokecenter.cbor.CBORType
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_KID
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5T
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_ELEMENT_COUNT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_ISS
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_TAG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.X5T_ELEMENT_COUNT
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
 import io.mosip.vercred.vcverifier.exception.UnknownException
@@ -24,13 +31,13 @@ class CwtVerifier {
     private val logger = Logger.getLogger(CwtVerifier::class.java.name)
 
     private fun validateCoseStructure(coseObj: CBORObject) {
-        if (coseObj.type != CBORType.Array || coseObj.size() != 4) {
+        if (coseObj.type != CBORType.Array || coseObj.size() != COSE_SIGN1_ELEMENT_COUNT) {
             throw SignatureVerificationException("Invalid COSE_Sign1 structure")
         }
     }
 
     private fun extractIssuer(claims: CBORObject): URI {
-        val ISS = CBORObject.FromObject(1)
+        val ISS = CBORObject.FromObject(CWT_CLAIM_ISS)
 
         if (!claims.ContainsKey(ISS)) {
             throw SignatureVerificationException("Missing issuer (iss) claim")
@@ -55,10 +62,10 @@ class CwtVerifier {
     // COSE header label 34 (x5t) - RFC 9360: [hashAlg, hashValue]. Protected header only, since it is the signed anchor.
     // A malformed x5t fails verification instead of being ignored.
     private fun extractX5t(coseObj: CBORObject): X5tHash? {
-        val X5T = CBORObject.FromObject(34)
+        val X5T = CBORObject.FromObject(COSE_HEADER_X5T)
 
         val x5t = protectedHeader(coseObj)?.get(X5T) ?: return null
-        if (x5t.type != CBORType.Array || x5t.size() != 2 || x5t[1].type != CBORType.ByteString) {
+        if (x5t.type != CBORType.Array || x5t.size() != X5T_ELEMENT_COUNT || x5t[1].type != CBORType.ByteString) {
             throw SignatureVerificationException("Invalid x5t header")
         }
         val algorithm: Any = when (x5t[0].type) {
@@ -73,7 +80,7 @@ class CwtVerifier {
     // protected x5t is present, because the signed thumbprint then binds the downloaded certificate.
     // A malformed x5u fails verification instead of falling back to the issuer JWKS.
     private fun extractX5u(coseObj: CBORObject, x5t: X5tHash?): String? {
-        val X5U = CBORObject.FromObject(35)
+        val X5U = CBORObject.FromObject(COSE_HEADER_X5U)
 
         val x5uFromProtectedHeader = protectedHeader(coseObj)?.get(X5U)
         val x5uFromUnprotectedHeader = coseObj[1]?.get(X5U)
@@ -102,7 +109,7 @@ class CwtVerifier {
     }
 
     private fun extractKid(coseObj: CBORObject): String? {
-        val KID = CBORObject.FromObject(4)
+        val KID = CBORObject.FromObject(COSE_HEADER_KID)
 
         val protectedBytes = coseObj[0].GetByteString()
         if (protectedBytes.isNotEmpty()) {
@@ -155,7 +162,7 @@ class CwtVerifier {
     }
 
     private fun requireAndUnwrapCwt(cbor: CBORObject): CBORObject {
-        if (!cbor.isTagged || cbor.mostOuterTag.ToInt32Unchecked() != 61) {
+        if (!cbor.isTagged || cbor.mostOuterTag.ToInt32Unchecked() != CWT_TAG) {
             throw SignatureVerificationException(
                 "Invalid CWT: missing required CBOR tag 61"
             )
