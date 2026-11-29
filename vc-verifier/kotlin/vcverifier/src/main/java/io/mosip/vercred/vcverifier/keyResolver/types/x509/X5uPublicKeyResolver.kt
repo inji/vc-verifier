@@ -36,6 +36,21 @@ class X5uPublicKeyResolver {
             throw PublicKeyNotFoundException("x5u must be an https URL")
         }
     }
+    // RFC 3986 section 7.1: user info can disguise the real host, and an unbounded URL is a cheap way to load the fetcher
+    private fun requireBoundedPlainUrl(x5u: String) {
+        if (x5u.length > MAX_X5U_LENGTH) {
+            throw PublicKeyNotFoundException("x5u is longer than $MAX_X5U_LENGTH characters")
+        }
+        val userInfo = try {
+            URI(x5u).rawUserInfo
+        } catch (e: Exception) {
+            null
+        }
+        if (userInfo != null) {
+            throw PublicKeyNotFoundException("x5u must not contain user info")
+        }
+    }
+
     // The four media types RFC 9360 allows an x5u URI to return. Anything else (like PEM) is refused.
     private fun parseCertificates(contentType: String?, body: ByteArray): List<X509Certificate> {
         val mediaType = contentType?.substringBefore(';')?.trim()?.lowercase()
@@ -95,6 +110,7 @@ class X5uPublicKeyResolver {
     }
 
     fun resolve(uri: String, issuer: URI, x5t: X5tHash? = null): PublicKey {
+        requireBoundedPlainUrl(uri)
         requireHttps(uri)
         requireSameHostAsIssuer(uri, issuer)
         val certs = try {
@@ -118,5 +134,6 @@ class X5uPublicKeyResolver {
     private companion object {
         const val DER_SEQUENCE_TAG: Byte = 0x30
         const val MAX_CERTIFICATES = 10
+        const val MAX_X5U_LENGTH = 2048
     }
 }

@@ -2,6 +2,7 @@ package io.mosip.vercred.vcverifier.keyResolver.types.x509
 
 import io.mockk.every
 import io.mockk.mockkObject
+import io.mockk.verify
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.networkManager.FetchedResource
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
@@ -114,5 +115,34 @@ class X5uPublicKeyResolverTest {
         assertThrows<PublicKeyNotFoundException> {
             X5uPublicKeyResolver().resolve(x5u, issuer, X5tHash(-43L, leafSha256))
         }
+    }
+
+    @Test
+    fun `rejects x5u with user info without fetching it`() {
+        val withUserInfo = "https://evil.example.net@issuer.example.com/leaf-cert.der"
+
+        assertThrows<PublicKeyNotFoundException> { X5uPublicKeyResolver().resolve(withUserInfo, issuer, X5tHash(-16L, leafSha256)) }
+
+        verify(exactly = 0) { NetworkManagerClient.sendHTTPRequestForResource(withUserInfo) }
+    }
+
+    @Test
+    fun `rejects x5u longer than 2048 characters without fetching it`() {
+        val tooLong = urlFor("a".repeat(2048))
+
+        assertThrows<PublicKeyNotFoundException> { X5uPublicKeyResolver().resolve(tooLong, issuer, X5tHash(-16L, leafSha256)) }
+
+        verify(exactly = 0) { NetworkManagerClient.sendHTTPRequestForResource(tooLong) }
+    }
+
+    @Test
+    fun `accepts x5u on another port of the issuer host`() {
+        val otherPort = "https://issuer.example.com:8443/leaf-cert.der"
+        every { NetworkManagerClient.sendHTTPRequestForResource(otherPort) } returns
+                FetchedResource("application/pkix-cert", classpathBytes("cwt_vc/x5u-leaf-cert.der"))
+
+        val key = X5uPublicKeyResolver().resolve(otherPort, issuer, X5tHash(-16L, leafSha256))
+
+        assertNotNull(key)
     }
 }
