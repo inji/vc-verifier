@@ -242,4 +242,11 @@ class UtilsTest {
             Util.parseFullyQualifiedIssuer("not a uri")
         }
     }
+
+    @Test
+    fun `parseFullyQualifiedIssuer accepts an upper-case https scheme`() {
+        val uri = Util.parseFullyQualifiedIssuer("HTTPS://mosip.io")
+
+        assertEquals("mosip.io", uri.host)
+    }
 }

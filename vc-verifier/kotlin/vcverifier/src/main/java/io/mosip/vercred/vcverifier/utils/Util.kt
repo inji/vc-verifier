@@ -103,7 +103,7 @@ object Util {
             throw IllegalArgumentException("iss is not a valid URI: $value")
         }
 
-        val isFullyQualified = when (uri.scheme) {
+        val isFullyQualified = when (uri.scheme?.lowercase()) {
             "did" -> uri.schemeSpecificPart?.isNotBlank() == true
             "http", "https" -> uri.isAbsolute && !uri.host.isNullOrBlank()
             else -> false

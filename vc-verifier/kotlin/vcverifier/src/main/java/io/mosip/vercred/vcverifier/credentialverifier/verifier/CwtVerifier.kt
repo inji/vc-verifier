@@ -101,7 +101,7 @@ class CwtVerifier {
             return X5uPublicKeyResolver().resolve(x5u, issuer, x5t)
         }
 
-        val verificationMethod = when (issuer.scheme) {
+        val verificationMethod = when (issuer.scheme?.lowercase()) {
             "http", "https" -> URI("${issuer.toString().removeSuffix("/")}/.well-known/jwks.json")
             else -> issuer
         }
