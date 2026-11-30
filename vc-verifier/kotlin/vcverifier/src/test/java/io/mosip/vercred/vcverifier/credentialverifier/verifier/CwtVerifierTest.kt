@@ -4,6 +4,8 @@ import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.verify
+import io.mosip.vercred.vcverifier.CredentialsVerifier
+import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -154,6 +156,22 @@ class CwtVerifierTest {
     }
 
     @Test
+    fun `should verify Ed25519 CWT using issuer JWKS`() {
+        val result = CredentialsVerifier().verify(readFixture("valid-ed25519-jwks-cwt.hex"), CWT_VC)
+
+        assertTrue(result.verificationStatus, result.verificationMessage)
+    }
+
+    @Test
+    fun `should reject an invalid Ed25519 signature when using issuer JWKS`() {
+        val coseHex = readFixture("valid-ed25519-jwks-cwt.hex")
+        val lastDigit = coseHex.last().digitToInt(16) xor 1
+        val invalidSignature = coseHex.dropLast(1) + lastDigit.toString(16)
+
+        assertThrows<SignatureVerificationException> { CwtVerifier().verify(invalidSignature) }
+    }
+
+    @Test
     fun `should fail when EC CWT is verified with wrong public key`() {
 
 
@@ -180,6 +198,8 @@ class CwtVerifierTest {
     }
 
     private fun loadMockPublicKeys() {
+        mockHttpResponse("https://claim169-jwks.example/.well-known/jwks.json",
+            readClasspathFile("cwt_vc/public_key/jwksEd25519key.json"))
         mockHttpResponse("https://221f38cc3ffc.ngrok-free.app/v1/certify/.well-known/jwks.json", readClasspathFile("cwt_vc/public_key/jwksECkey.json"))
         mockHttpResponse("https://9c65dc69fafc.ngrok-free.app/v1/certify/.well-known/jwks.json", readClasspathFile("cwt_vc/public_key/jwksinvalidECkey.json"))
     }

@@ -4,8 +4,11 @@ import com.authlete.cbor.CBORDecoder
 import com.authlete.cbor.CBORTaggedItem
 import com.authlete.cose.COSESign1
 import com.authlete.cose.COSEVerifier
+import com.authlete.cose.SigStructureBuilder
+import com.authlete.cose.constants.COSEAlgorithms
 import com.upokecenter.cbor.CBORObject
 import com.upokecenter.cbor.CBORType
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ED25519_ALGORITHM
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_KID
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5T
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
@@ -19,9 +22,11 @@ import io.mosip.vercred.vcverifier.exception.UnknownException
 import io.mosip.vercred.vcverifier.keyResolver.PublicKeyResolverFactory
 import io.mosip.vercred.vcverifier.keyResolver.types.x509.X5tHash
 import io.mosip.vercred.vcverifier.keyResolver.types.x509.X5uPublicKeyResolver
+import io.mosip.vercred.vcverifier.signature.impl.ED25519SignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
 import io.mosip.vercred.vcverifier.utils.Util.parseFullyQualifiedIssuer
 import io.mosip.vercred.vcverifier.utils.Util.toCoseBytes
+import org.bouncycastle.jcajce.interfaces.EdDSAPublicKey
 import java.net.URI
 import java.security.PublicKey
 import java.util.logging.Logger
@@ -147,11 +152,16 @@ class CwtVerifier {
     ): Boolean {
         val sign1 = parseCoseSign1(coseBytes)
 
-        val verifier = COSEVerifier(publicKey)
-
         val isValid = try {
-            verifier.verify(sign1)
-        } catch (exception: Exception){
+            if (publicKey is EdDSAPublicKey && publicKey.algorithm == ED25519_ALGORITHM &&
+                CBORObject.FromObject(sign1.protectedHeader.alg) == CBORObject.FromObject(COSEAlgorithms.EdDSA)
+            ) {
+                val signedData = SigStructureBuilder().sign1(sign1).build().encode()
+                ED25519SignatureVerifierImpl().verify(publicKey, signedData, sign1.signature.value)
+            } else {
+                COSEVerifier(publicKey).verify(sign1)
+            }
+        } catch (exception: Exception) {
             throw SignatureVerificationException("CWT signature verification failed: ${exception.message}")
         }
 
