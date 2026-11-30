@@ -2,6 +2,7 @@ package io.mosip.vercred.vcverifier.constants
 
 object CwtConstants {
     const val CWT_TAG = 61
+    const val COSE_SIGN1_TAG = 18
     const val COSE_SIGN1_ELEMENT_COUNT = 4
     const val X5T_ELEMENT_COUNT = 2
 

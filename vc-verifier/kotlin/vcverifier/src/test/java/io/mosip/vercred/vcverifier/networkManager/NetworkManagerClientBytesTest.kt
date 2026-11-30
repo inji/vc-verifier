@@ -31,6 +31,45 @@ class NetworkManagerClientBytesTest {
     }
 
     @Test
+    fun `certificate resource does not follow redirects`() {
+        val url = server.url("/certificate").toString()
+        for (location in listOf(server.url("/redirect-target"), server.url("/redirect-target").newBuilder().scheme("https").build())) {
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", location.toString()))
+            val failure = assertThrows(NetworkManagerClientExceptions.NetworkRequestFailed::class.java) {
+                NetworkManagerClient.sendHTTPRequestForResource(url)
+            }
+            assertTrue(failure.message.orEmpty().contains("302"))
+            assertEquals("/certificate", server.takeRequest().path)
+        }
+        assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun `certificate resource reports server errors and rejects oversized responses`() {
+        val url = server.url("/certificate").toString()
+        for (status in listOf(404, 500)) {
+            server.enqueue(MockResponse().setResponseCode(status))
+            val failure = assertThrows(NetworkManagerClientExceptions.NetworkRequestFailed::class.java) {
+                NetworkManagerClient.sendHTTPRequestForResource(url)
+            }
+            assertTrue(failure.message.orEmpty().contains(status.toString()))
+        }
+        server.enqueue(MockResponse().setChunkedBody(Buffer().write(ByteArray(64 * 1024 + 1)), 8192))
+        val oversized = assertThrows(NetworkManagerClientExceptions.NetworkRequestFailed::class.java) {
+            NetworkManagerClient.sendHTTPRequestForResource(url)
+        }
+        assertTrue(oversized.message.orEmpty().contains("65536 bytes"))
+    }
+
+    @Test
+    fun `certificate resource times out when the response exceeds its deadline`() {
+        server.enqueue(MockResponse().setHeadersDelay(11, TimeUnit.SECONDS))
+        assertThrows(NetworkManagerClientExceptions.NetworkRequestTimeout::class.java) {
+            NetworkManagerClient.sendHTTPRequestForResource(server.url("/certificate").toString())
+        }
+    }
+
+    @Test
     fun `body within maxBytes is returned`() {
         val payload = "status-list-cwt".toByteArray(StandardCharsets.UTF_8)
         server.enqueue(MockResponse().setResponseCode(200).setBody(String(payload, StandardCharsets.UTF_8)))

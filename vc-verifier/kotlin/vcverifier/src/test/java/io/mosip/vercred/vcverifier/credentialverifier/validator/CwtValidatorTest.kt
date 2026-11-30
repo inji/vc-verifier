@@ -2,6 +2,10 @@ package io.mosip.vercred.vcverifier.credentialverifier.validator
 
 import com.upokecenter.cbor.CBORObject
 import io.ipfs.multibase.Base16.bytesToHex
+import io.mosip.vercred.vcverifier.CredentialsVerifier
+import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_TAG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_TAG
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -86,6 +90,12 @@ class CwtValidatorTest {
             result.validationMessage.contains("Duplicate"),
             "Expected duplicate key decoding failure"
         )
+
+        val signedCwt = CBORObject.FromObjectAndTag(CBORObject.FromObjectAndTag(coseArray, COSE_SIGN1_TAG), CWT_TAG)
+        val verification = CredentialsVerifier().verify(bytesToHex(signedCwt.EncodeToBytes()), CWT_VC)
+        assertFalse(verification.verificationStatus)
+        assertEquals(result.validationErrorCode, verification.verificationErrorCode)
+        assertTrue(verification.verificationMessage.contains("Duplicate"))
     }
 
 
@@ -236,6 +246,32 @@ class CwtValidatorTest {
     }
 
     private val issuerOnlyPayload = CBORObject.NewMap().apply { Add(1, "https://mosip.io") }
+
+    @Test
+    fun `rejects malformed issuer values and accepts uppercase HTTPS`() {
+        for (issuer in listOf(123, "mosip.io", "https://", "did:")) {
+            val payload = CBORObject.NewMap().apply { Add(1, issuer) }
+            val result = validator.validate(createCoseHex(payload = payload))
+            assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "ISS", result.validationErrorCode)
+        }
+        val uppercaseHttps = CBORObject.NewMap().apply { Add(1, "HTTPS://mosip.io") }
+        assertEquals("", validator.validate(createCoseHex(payload = uppercaseHttps)).validationErrorCode)
+    }
+
+    @Test
+    fun `rejects expiration at the current second and a five minute clock skew`() {
+        val now = System.currentTimeMillis() / 1000
+        val cases = listOf(
+            Triple(4, now, CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED),
+            Triple(4, now - 300, CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED),
+            Triple(5, now + 300, CredentialValidatorConstants.ERROR_CODE_CURRENT_DATE_BEFORE_PROCESSING_DATE),
+            Triple(6, now + 300, CredentialValidatorConstants.ERROR_CODE_INVALID + "IAT"),
+        )
+        for ((claim, time, code) in cases) {
+            val payload = CBORObject.NewMap().apply { Add(1, "https://mosip.io"); Add(claim, time) }
+            assertEquals(code, validator.validate(createCoseHex(payload = payload)).validationErrorCode)
+        }
+    }
 
     private fun protectedWithX5t(): CBORObject = CBORObject.NewMap().apply {
         Add(1, -7)

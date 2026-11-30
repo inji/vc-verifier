@@ -1,19 +1,25 @@
 package io.mosip.vercred.vcverifier.keyResolver.types.x509
 
+import com.upokecenter.cbor.CBORObject
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.verify
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.networkManager.FetchedResource
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.assertThrows
 import org.springframework.util.ResourceUtils
+import java.io.ByteArrayInputStream
 import java.net.URI
+import java.net.UnknownHostException
 import java.nio.file.Files
+import java.security.cert.CertificateFactory
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class X5uPublicKeyResolverTest {
@@ -111,6 +117,68 @@ class X5uPublicKeyResolverTest {
     }
 
     @Test
+    fun `selects the thumbprint match from a multi-certificate bundle`() {
+        val factory = CertificateFactory.getInstance("X.509")
+        val first = factory.generateCertificate(ByteArrayInputStream(classpathBytes("cwt_vc/x5u-signer-cert.der")))
+        val leaf = factory.generateCertificate(ByteArrayInputStream(classpathBytes("cwt_vc/x5u-leaf-cert.der")))
+        val bundles = listOf(
+            FetchedResource("application/pkcs7-mime; smime-type=certs-only",
+                factory.generateCertPath(listOf(first, leaf)).getEncoded("PKCS7")),
+            FetchedResource("application/cose-x509; usage=chain",
+                CBORObject.FromObject(first.encoded).EncodeToBytes() + CBORObject.FromObject(leaf.encoded).EncodeToBytes()),
+        )
+        val url = urlFor("multiple-certs")
+        for (bundle in bundles) {
+            every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns bundle
+            assertEquals(leaf.publicKey, X5uPublicKeyResolver().resolve(url, issuer, X5tHash(-16L, leafSha256)))
+        }
+    }
+
+    @Test
+    fun `accepts ten certificates and rejects empty or oversized bundles`() {
+        val certificate = classpathBytes("cwt_vc/x5u-leaf-cert.cose")
+        val url = urlFor("certificate-count")
+        val resolver = X5uPublicKeyResolver()
+        val hash = X5tHash(-16L, leafSha256)
+        every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns
+            FetchedResource("application/cose-x509", ByteArray(certificate.size * 10) { certificate[it % certificate.size] })
+        assertNotNull(resolver.resolve(url, issuer, hash))
+        for (count in listOf(0, 11)) {
+            every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns
+                FetchedResource("application/cose-x509", ByteArray(certificate.size * count) { certificate[it % certificate.size] })
+            val failure = assertThrows<PublicKeyNotFoundException> { resolver.resolve(url, issuer, hash) }
+            assertTrue(failure.message.orEmpty().contains("Unexpected number of certificates: $count"))
+        }
+    }
+
+    @Test
+    fun `rejects malformed cose-x509 byte strings`() {
+        val url = urlFor("invalid-cose")
+        val malformedBodies = listOf(
+            byteArrayOf(0x01) to "item must be a CBOR byte string",
+            byteArrayOf(0x59, 0x01) to "Truncated CBOR length",
+            byteArrayOf(0x5f, 0xff.toByte()) to "Unsupported CBOR length encoding",
+        )
+        for ((body, message) in malformedBodies) {
+            every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns FetchedResource("application/cose-x509", body)
+            val failure = assertThrows<PublicKeyNotFoundException> {
+                X5uPublicKeyResolver().resolve(url, issuer, X5tHash(-16L, leafSha256))
+            }
+            assertTrue(failure.message.orEmpty().contains(message), failure.message)
+        }
+    }
+
+    @Test
+    fun `reports the certificate lookup error when the host cannot resolve`() {
+        val url = urlFor("unresolvable-host")
+        every { NetworkManagerClient.sendHTTPRequestForResource(url) } throws UnknownHostException("unresolvable issuer")
+        val failure = assertThrows<PublicKeyNotFoundException> {
+            X5uPublicKeyResolver().resolve(url, issuer, X5tHash(-16L, leafSha256))
+        }
+        assertTrue(failure.message.orEmpty().contains("unresolvable issuer"))
+    }
+
+    @Test
     fun `rejects unsupported x5t hash algorithm`() {
         assertThrows<PublicKeyNotFoundException> {
             X5uPublicKeyResolver().resolve(x5u, issuer, X5tHash(-43L, leafSha256))
@@ -144,5 +212,22 @@ class X5uPublicKeyResolverTest {
         val key = X5uPublicKeyResolver().resolve(otherPort, issuer, X5tHash(-16L, leafSha256))
 
         assertNotNull(key)
+    }
+
+    @Test
+    fun `compares issuer and certificate hosts case insensitively without treating subdomains or IPs as aliases`() {
+        val resolver = X5uPublicKeyResolver()
+        val hash = X5tHash(-16L, leafSha256)
+        val mixedCase = "https://ISSUER.example.com/leaf-cert.der"
+        every { NetworkManagerClient.sendHTTPRequestForResource(mixedCase) } returns
+            FetchedResource("application/pkix-cert", classpathBytes("cwt_vc/x5u-leaf-cert.der"))
+        assertNotNull(resolver.resolve(mixedCase, issuer, hash))
+
+        for (host in listOf("other.example.com", "certs.issuer.example.com", "127.0.0.1")) {
+            val url = "https://$host/leaf-cert.der"
+            val failure = assertThrows<PublicKeyNotFoundException> { resolver.resolve(url, issuer, hash) }
+            assertTrue(failure.message.orEmpty().contains("host must match"))
+            verify(exactly = 0) { NetworkManagerClient.sendHTTPRequestForResource(url) }
+        }
     }
 }

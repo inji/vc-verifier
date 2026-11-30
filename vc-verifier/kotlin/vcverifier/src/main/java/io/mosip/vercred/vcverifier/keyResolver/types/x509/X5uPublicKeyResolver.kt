@@ -128,6 +128,9 @@ class X5uPublicKeyResolver {
         } catch (exception: Exception) {
             throw PublicKeyNotFoundException("x5u certificate is not valid: ${exception.message}")
         }
+        // TODO(R15): Enforce RFC 9360 issuer trust before using this key.
+        // Validate the certificate chain against a configured trust anchor or require an authenticated server
+        // explicitly configured to provide trust anchors. Host matching and x5t pinning are separate checks.
         return cert.publicKey
     }
 

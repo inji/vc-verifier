@@ -15,6 +15,7 @@ import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_ELEMENT_COUNT
 import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_ISS
 import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_TAG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_TAG
 import io.mosip.vercred.vcverifier.constants.CwtConstants.X5T_ELEMENT_COUNT
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
@@ -36,6 +37,9 @@ class CwtVerifier {
     private val logger = Logger.getLogger(CwtVerifier::class.java.name)
 
     private fun validateCoseStructure(coseObj: CBORObject) {
+        if (!coseObj.HasMostOuterTag(COSE_SIGN1_TAG)) {
+            throw SignatureVerificationException("Invalid CWT: expected COSE_Sign1 tag 18")
+        }
         if (coseObj.type != CBORType.Array || coseObj.size() != COSE_SIGN1_ELEMENT_COUNT) {
             throw SignatureVerificationException("Invalid COSE_Sign1 structure")
         }
@@ -147,11 +151,9 @@ class CwtVerifier {
     }
 
     private fun verifySignature(
-        coseBytes: ByteArray,
+        sign1: COSESign1,
         publicKey: PublicKey
     ): Boolean {
-        val sign1 = parseCoseSign1(coseBytes)
-
         val isValid = try {
             if (publicKey is EdDSAPublicKey && publicKey.algorithm == ED25519_ALGORITHM &&
                 CBORObject.FromObject(sign1.protectedHeader.alg) == CBORObject.FromObject(COSEAlgorithms.EdDSA)
@@ -182,8 +184,11 @@ class CwtVerifier {
 
 
     private fun parseCoseSign1(coseBytes: ByteArray): COSESign1 {
-        val item = CBORDecoder(coseBytes).next()
-            ?: throw SignatureVerificationException("Empty CBOR input")
+        val item = try {
+            CBORDecoder(coseBytes).next()
+        } catch (exception: Exception) {
+            throw SignatureVerificationException("Invalid COSE_Sign1: ${exception.message}")
+        } ?: throw SignatureVerificationException("Empty CBOR input")
 
         val tagged = item as? CBORTaggedItem
             ?: throw SignatureVerificationException("COSE_Sign1 must be tagged")
@@ -199,16 +204,15 @@ class CwtVerifier {
             val inputBytes = hexToBytes(credential)
             val decoded = CBORObject.DecodeFromBytes(inputBytes)
             val coseObj = requireAndUnwrapCwt(decoded)
-            val coseBytes = toCoseBytes(coseObj)
-
             validateCoseStructure(coseObj)
+            val sign1 = parseCoseSign1(toCoseBytes(coseObj))
             val claims = extractClaims(coseObj)
             val kid = extractKid(coseObj)
 
             var issuer = extractIssuer(claims)
             val publicKey = resolvePublicKey(coseObj, issuer, kid)
 
-            verifySignature(coseBytes, publicKey)
+            verifySignature(sign1, publicKey)
         } catch (exception: Exception) {
             when (exception) {
                 is PublicKeyNotFoundException,
