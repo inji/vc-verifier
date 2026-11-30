@@ -1,7 +1,9 @@
 package io.mosip.vercred.vcverifier
 
 import co.nstant.`in`.cbor.model.UnicodeString
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mosip.vercred.vcverifier.constants.CredentialFormat.DC_SD_JWT
@@ -41,20 +43,7 @@ import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.Timeout
 import testutils.mockHttpResponse
 import testutils.readClasspathFile
-import java.time.Instant
-import java.util.Date
 import java.util.concurrent.TimeUnit
-
-/**
- * Inside the x5c validity window of every SD-JWT fixture verified in this class, except
- * sdJwtWithKbJwtES256.txt, which uses [FUNKE_FIXTURE_VALID_AT]. The tightest windows are
- * sdJwtWithRs256IssuerAndKbJwtEdDSA.txt (from 2026-10-30T13:44:57Z) and
- * sdJwtVcResolvableByX5cAndKid.txt (until 2027-02-20T15:36:02Z).
- */
-private val SD_JWT_FIXTURES_VALID_AT: Instant = Instant.parse("2026-11-01T00:00:00Z")
-
-/** sdJwtWithKbJwtES256.txt (funke.animo.id): leaf certificate valid 2025-04-12 to 2026-05-02. */
-private val FUNKE_FIXTURE_VALID_AT: Instant = Instant.parse("2026-01-01T00:00:00Z")
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CredentialsVerifierTest {
@@ -73,28 +62,30 @@ class CredentialsVerifierTest {
     }
 
     /**
-     * Runs [block] with [DateUtils.currentDate] pinned to [now], so x5c certificate validity
-     * checks do not depend on the wall clock (the same approach #308 took for mDoc).
+     * Runs [block] with x5c certificate validity accepted. The SD-JWT fixtures here were captured
+     * from issuers and cannot be re-issued locally, so their certificates and `exp` pass over time.
+     * Tests that cover signature, key binding or key resolution rather than validity use this;
+     * certificate validity is covered with always-expired fixtures below and with certificates
+     * built at test time in SdJwtVerifierTest and CertificateValidityTest.
      *
-     * Credentials captured from external issuers cannot be re-issued locally, and their `exp`
-     * passes over time. Tests that cover signature, key binding or key resolution rather than
-     * expiry pass [ignoreCredentialExpiry] to hold the expiry check open; expiry itself is
+     * [ignoreCredentialExpiry] holds the `exp` check open in the same way; expiry itself is
      * covered by DateUtils' own tests.
      */
-    private fun <T> atTime(
-        now: Instant = SD_JWT_FIXTURES_VALID_AT,
+    private fun <T> withFixtureValidityAccepted(
         ignoreCredentialExpiry: Boolean = false,
         block: () -> T
     ): T {
-        mockkObject(DateUtils)
-        every { DateUtils.currentDate() } returns Date(now.toEpochMilli())
+        mockkObject(Util)
+        every { Util.validateCertificateValidity(any()) } just Runs
         if (ignoreCredentialExpiry) {
+            mockkObject(DateUtils)
             every { DateUtils.isVCExpired(any()) } returns false
         }
         try {
             return block()
         } finally {
-            unmockkObject(DateUtils)
+            unmockkObject(Util)
+            if (ignoreCredentialExpiry) unmockkObject(DateUtils)
         }
     }
 
@@ -462,7 +453,7 @@ class CredentialsVerifierTest {
     fun `should return true for valid sd-jwt with sha 384 algo credential validation success `() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtSha384Alg.txt")
 
-        val verificationResult = atTime {
+        val verificationResult = withFixtureValidityAccepted {
             CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
         }
 
@@ -476,7 +467,7 @@ class CredentialsVerifierTest {
     fun `should return true for valid sd-jwt with sha 512 algo credential validation success `() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtSha512Alg.txt")
 
-        val verificationResult = atTime {
+        val verificationResult = withFixtureValidityAccepted {
             CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
         }
 
@@ -488,12 +479,10 @@ class CredentialsVerifierTest {
     @Test
     @Timeout(value = 10, unit = TimeUnit.SECONDS)
     fun `should return x5c cert validity error code when sd-jwt x5c certificate is expired`() {
-        // sdJwtWithExpiredX5c.txt: x5c notAfter is 2025-10-30, before the pinned time.
+        // sdJwtWithExpiredX5c.txt: x5c notAfter is 2025-10-30, so it is always expired.
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithExpiredX5c.txt").trim()
 
-        val verificationResult = atTime {
-            CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
-        }
+        val verificationResult = CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
 
         assertFalse(verificationResult.verificationStatus)
         assertEquals(
@@ -506,15 +495,18 @@ class CredentialsVerifierTest {
     @Test
     @Timeout(value = 10, unit = TimeUnit.SECONDS)
     fun `should report invalid x5c cert validity rather than expired when both exp and x5c certificate have passed`() {
-        // sdJwtWithKbJwtES256.txt: leaf x5c notAfter is 2026-05-02, before the pinned time, and it
+        // sdJwtWithKbJwtES256.txt: leaf x5c notAfter is 2026-05-02, so it is always expired, and it
         // carries an `exp` (sdJwtWithExpiredX5c.txt has none, so its expiry check never runs).
         // isVCExpired is stubbed so the expired `exp` does not depend on the wall clock.
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithKbJwtES256.txt")
 
-        val (validationErrorCode, verificationResult) = atTime {
-            every { DateUtils.isVCExpired(any()) } returns true
+        mockkObject(DateUtils)
+        every { DateUtils.isVCExpired(any()) } returns true
+        val (validationErrorCode, verificationResult) = try {
             SdJwtVerifiableCredential().validate(vc).validationErrorCode to
                     CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
+        } finally {
+            unmockkObject(DateUtils)
         }
 
         assertEquals(ERROR_CODE_VC_EXPIRED, validationErrorCode)
@@ -600,7 +592,7 @@ class CredentialsVerifierTest {
     fun `should verify plain SD-JWT when holder binding is not required`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithRootLevelSdNestedPayload.txt")
 
-        val verificationResult = atTime {
+        val verificationResult = withFixtureValidityAccepted {
             CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
         }
 
@@ -626,7 +618,7 @@ class CredentialsVerifierTest {
     fun `should verify SD-JWT with ES256 KB JWT when holder binding is not required`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithKbJwtES256.txt")
 
-        val verificationResult = atTime(FUNKE_FIXTURE_VALID_AT, ignoreCredentialExpiry = true) {
+        val verificationResult = withFixtureValidityAccepted(ignoreCredentialExpiry = true) {
             CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
         }
 
@@ -640,7 +632,7 @@ class CredentialsVerifierTest {
     fun `should verify SD-JWT with ES256 KB JWT via verifyAndGetCredentialStatus when holder binding is required`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithKbJwtES256.txt")
 
-        val result = atTime(FUNKE_FIXTURE_VALID_AT, ignoreCredentialExpiry = true) {
+        val result = withFixtureValidityAccepted(ignoreCredentialExpiry = true) {
             CredentialsVerifier().verifyAndGetCredentialStatus(vc, VC_SD_JWT, validateKeyBindingJwt = true)
         }
 
@@ -654,7 +646,7 @@ class CredentialsVerifierTest {
     fun `should verify RS256 SD-JWT with EdDSA KB JWT when holder binding is not required`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithRs256IssuerAndKbJwtEdDSA.txt")
 
-        val verificationResult = atTime {
+        val verificationResult = withFixtureValidityAccepted {
             CredentialsVerifier().verify(vc, VC_SD_JWT, validateKeyBindingJwt = false)
         }
 
@@ -668,7 +660,7 @@ class CredentialsVerifierTest {
     fun `should verify RS256 SD-JWT with EdDSA KB JWT via verifyAndGetCredentialStatus when holder binding is required`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithRs256IssuerAndKbJwtEdDSA.txt")
 
-        val result = atTime {
+        val result = withFixtureValidityAccepted {
             CredentialsVerifier().verifyAndGetCredentialStatus(vc, VC_SD_JWT, validateKeyBindingJwt = true)
         }
 
@@ -694,7 +686,7 @@ class CredentialsVerifierTest {
     fun `verify SD-JWT without flag defaults to false and succeeds without KB-JWT`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithRootLevelSdNestedPayload.txt")
 
-        val verificationResult = atTime { CredentialsVerifier().verify(vc, VC_SD_JWT) }
+        val verificationResult = withFixtureValidityAccepted { CredentialsVerifier().verify(vc, VC_SD_JWT) }
 
         assertTrue(verificationResult.verificationStatus)
         assertEquals("", verificationResult.verificationMessage)
@@ -706,7 +698,7 @@ class CredentialsVerifierTest {
     fun `verifyAndGetCredentialStatus SD-JWT without flag defaults to false and succeeds without KB-JWT`() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtWithRootLevelSdNestedPayload.txt")
 
-        val result = atTime { CredentialsVerifier().verifyAndGetCredentialStatus(vc, VC_SD_JWT) }
+        val result = withFixtureValidityAccepted { CredentialsVerifier().verifyAndGetCredentialStatus(vc, VC_SD_JWT) }
 
         assertTrue(result.verificationResult.verificationStatus)
         assertEquals("", result.verificationResult.verificationMessage)
@@ -719,9 +711,9 @@ class CredentialsVerifierTest {
      * certificate across four certificate shapes, and a `kid` resolved against a DID in `iss`.
      * None requires a network call: the key is either embedded in the certificate or derived from
      * the self-certifying DID. Their `exp` passes over time and these tests cover key resolution,
-     * not expiry, so expiry is held open and the clock is pinned inside their certificates' validity.
+     * not validity, so their `exp` and certificate validity are both held open.
      */
-    private fun verifyRealCredential(name: String) = atTime(ignoreCredentialExpiry = true) {
+    private fun verifyRealCredential(name: String) = withFixtureValidityAccepted(ignoreCredentialExpiry = true) {
         CredentialsVerifier().verify(readClasspathFile("sd-jwt_vc/$name").trim(), DC_SD_JWT)
     }
 

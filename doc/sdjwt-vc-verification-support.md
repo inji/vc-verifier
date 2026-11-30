@@ -154,4 +154,4 @@ sequenceDiagram
    end
 ```
 
-Certificate validity is checked against the current time, not against the credential's `iat` or `exp`, so a credential becomes invalid once any certificate in its `x5c` chain expires, even if the credential's own `exp` is later. When both the credential's `exp` and a certificate's validity period have passed, the result is reported as invalid (`ERR_INVALID_X5C_CERT_VALIDITY`), not as expired (`ERR_VC_EXPIRED`).
+Certificate validity is checked against the current time, with a 3-second clock-skew tolerance on either side, not against the credential's `iat` or `exp`, so a credential becomes invalid once any certificate in its `x5c` chain expires, even if the credential's own `exp` is later. When both the credential's `exp` and a certificate's validity period have passed, the result is reported as invalid (`ERR_INVALID_X5C_CERT_VALIDITY`), not as expired (`ERR_VC_EXPIRED`).

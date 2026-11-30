@@ -5,7 +5,6 @@ import io.mosip.vercred.vcverifier.constants.DidMethod
 import io.mosip.vercred.vcverifier.keyResolver.types.did.DidPublicKeyResolver
 import io.mosip.vercred.vcverifier.keyResolver.types.jwks.SdJwtVcIssuerMetadataResolver
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
-import io.mosip.vercred.vcverifier.utils.DateUtils
 import io.mosip.vercred.vcverifier.utils.Util
 import io.mosip.vercred.vcverifier.utils.Util.verifyJwt
 import java.security.PublicKey
@@ -111,7 +110,7 @@ class SdJwtVerifier {
         val certificates = x5cChain.map {
             Util.toX509Certificate(Base64Decoder().decodeFromBase64(it))
         }
-        certificates.forEach(DateUtils::validateCertificateValidity)
+        certificates.forEach(Util::validateCertificateValidity)
         return certificates.first().publicKey
     }
 }

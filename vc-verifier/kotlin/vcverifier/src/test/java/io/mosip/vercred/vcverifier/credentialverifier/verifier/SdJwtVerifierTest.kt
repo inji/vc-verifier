@@ -8,7 +8,9 @@ import io.mosip.vercred.vcverifier.keyResolver.types.did.DidPublicKeyResolver
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.utils.DateUtils
+import io.mosip.vercred.vcverifier.testutils.X5cTestData
+import io.mosip.vercred.vcverifier.testutils.X5cTestData.ONE_YEAR
+import io.mosip.vercred.vcverifier.utils.Util
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -20,18 +22,18 @@ import java.nio.file.Files
 import java.security.PublicKey
 import java.time.Instant
 import java.util.Base64
-import java.util.Date
 
 class SdJwtVerifierTest{
 
     /**
-     * Pins [DateUtils.currentDate] so certificate validity checks do not depend on the wall clock.
-     * The default is inside the validity window of every x5c fixture that is expected to verify
-     * here, and after sdJwtWithExpiredX5c.txt's notAfter. [tearDown] unmocks it.
+     * For fixtures that cannot be re-issued, so a test that covers the signature or key
+     * resolution does not start failing when a fixture's certificate expires. Certificate
+     * validity itself is covered with always-expired fixtures and certificates built at test time.
+     * [tearDown] unmocks it.
      */
-    private fun pinCurrentDate(now: String = "2026-11-01T00:00:00Z") {
-        mockkObject(DateUtils)
-        every { DateUtils.currentDate() } returns Date(Instant.parse(now).toEpochMilli())
+    private fun acceptFixtureCertificateValidity() {
+        mockkObject(Util)
+        every { Util.validateCertificateValidity(any()) } just Runs
     }
 
     private fun readSdJwt(name: String): String =
@@ -46,7 +48,7 @@ class SdJwtVerifierTest{
 
     @Test
     fun `should verify sd-jwt successfully`() {
-        pinCurrentDate()
+        acceptFixtureCertificateValidity()
         val file = ResourceUtils.getFile(ResourceUtils.CLASSPATH_URL_PREFIX + "sd-jwt_vc/sdJwt.txt")
         val vc = String(Files.readAllBytes(file.toPath()))
 
@@ -54,34 +56,49 @@ class SdJwtVerifierTest{
     }
 
     @Test
+    fun `should verify sd-jwt whose x5c chain is within its validity period`() {
+        val root = X5cTestData.validFor(subject = "CN=x5c test root", isCa = true)
+        val leaf = X5cTestData.validFor(issuer = root)
+
+        assertTrue(SdJwtVerifier().verify(X5cTestData.sdJwtSignedBy(leaf, listOf(leaf.certificate, root.certificate))))
+    }
+
+    @Test
     fun `should reject sd-jwt when x5c certificate is expired`() {
         // sdJwtWithExpiredX5c.txt: certify-issued RS256 SD-JWT whose x5c notAfter is 2025-10-30.
-        pinCurrentDate()
-
         assertRejectedForCertificateValidity(readSdJwt("sdJwtWithExpiredX5c.txt"))
     }
 
     @Test
     fun `should reject sd-jwt when x5c certificate is not yet valid`() {
-        // sdJwt.txt: x5c notBefore is 2025-04-29T05:55:01Z.
-        pinCurrentDate("2025-01-01T00:00:00Z")
+        val now = Instant.now()
+        val leaf = X5cTestData.validFor(notBefore = now.plus(ONE_YEAR), notAfter = now.plus(ONE_YEAR).plus(ONE_YEAR))
 
-        assertRejectedForCertificateValidity(readSdJwt("sdJwt.txt"))
+        assertRejectedForCertificateValidity(X5cTestData.sdJwtSignedBy(leaf))
     }
 
     @Test
     fun `should reject sd-jwt when a non-leaf x5c certificate is expired`() {
-        // sdJwtWithKbJwtEdDSA.txt carries a three-certificate chain. The intermediate's notAfter
-        // (2028-03-06T06:50:52Z) is three seconds before the leaf's (2028-03-06T06:50:55Z), so at
-        // this instant only the intermediate is expired. A leaf-only check would accept it.
-        pinCurrentDate("2028-03-06T06:50:53Z")
+        // Only the intermediate is expired; the leaf and root are valid. A leaf-only check would accept it.
+        val now = Instant.now()
+        val root = X5cTestData.validFor(subject = "CN=x5c test root", isCa = true)
+        val intermediate = X5cTestData.validFor(
+            notBefore = now.minus(ONE_YEAR).minus(ONE_YEAR),
+            notAfter = now.minus(ONE_YEAR),
+            subject = "CN=x5c test intermediate",
+            issuer = root,
+            isCa = true
+        )
+        val leaf = X5cTestData.validFor(issuer = intermediate)
 
-        assertRejectedForCertificateValidity(readSdJwt("sdJwtWithKbJwtEdDSA.txt"))
+        assertRejectedForCertificateValidity(
+            X5cTestData.sdJwtSignedBy(leaf, listOf(leaf.certificate, intermediate.certificate, root.certificate))
+        )
     }
 
     @Test
     fun `should verify a real dc+sd-jwt successfully with x5c`() {
-        pinCurrentDate()
+        acceptFixtureCertificateValidity()
         val file = ResourceUtils.getFile(ResourceUtils.CLASSPATH_URL_PREFIX + "sd-jwt_vc/sdJwtVcWithX5cSanMatchingIss.txt")
         val vc = String(Files.readAllBytes(file.toPath())).trim()
 
@@ -98,7 +115,7 @@ class SdJwtVerifierTest{
 
     @Test
     fun `should return false for tampered sd-jwt`() {
-        pinCurrentDate()
+        acceptFixtureCertificateValidity()
         val file = ResourceUtils.getFile(ResourceUtils.CLASSPATH_URL_PREFIX + "sd-jwt_vc/invalidSdJwt.txt")
         val vc = String(Files.readAllBytes(file.toPath()))
 
