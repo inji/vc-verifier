@@ -14,10 +14,21 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_HEX_VC_CWT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_ALG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_CRIT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_KID
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5T
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_ELEMENT_COUNT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_EXP
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_IAT
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_ISS
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_NBF
 import io.mosip.vercred.vcverifier.data.ValidationStatus
 
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
+import io.mosip.vercred.vcverifier.utils.Util.parseFullyQualifiedIssuer
 import io.mosip.vercred.vcverifier.utils.Util.validateNumericDate
 
 class CwtValidator {
@@ -44,9 +55,11 @@ class CwtValidator {
 
             val protectedHeader = decodeProtectedHeader(coseObj)
             validateProtectedHeader(protectedHeader)
+            validateCriticalHeaders(protectedHeader, coseObj[1])
 
             val claims = decodeCwtClaims(coseObj)
             validateCwtStructure(claims)
+            validateIssuer(claims)
             validateNumericDates(claims)
             return ValidationStatus("", "")
         } catch (e: ValidationException) {
@@ -69,7 +82,7 @@ class CwtValidator {
             )
         }
 
-        if (coseObj.size() != 4) {
+        if (coseObj.size() != COSE_SIGN1_ELEMENT_COUNT) {
             throw ValidationException(
                 ERROR_INVALID_FIELD + "COSE_Sign1 must have exactly 4 elements",
                 ERROR_CODE_INVALID + "COSE_STRUCTURE"
@@ -119,7 +132,7 @@ class CwtValidator {
             )
         }
 
-        val ALG = CBORObject.FromObject(1)
+        val ALG = CBORObject.FromObject(COSE_HEADER_ALG)
 
         if (!protectedHeader.ContainsKey(ALG)) {
             throw ValidationException(
@@ -137,6 +150,39 @@ class CwtValidator {
     }
 
 
+    // RFC 9052 section 3.1: a crit label must be understood and present in the protected header, or the message is rejected
+    private fun validateCriticalHeaders(protectedHeader: CBORObject, unprotectedHeader: CBORObject) {
+        val CRIT = CBORObject.FromObject(COSE_HEADER_CRIT)
+
+        if (unprotectedHeader.ContainsKey(CRIT)) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "crit must be in the protected header",
+                ERROR_CODE_INVALID + "CRIT"
+            )
+        }
+        val crit = protectedHeader[CRIT] ?: return
+        if (crit.type != CBORType.Array || crit.size() == 0) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "crit must be a non-empty array",
+                ERROR_CODE_INVALID + "CRIT"
+            )
+        }
+        for (label in crit.values) {
+            if (!protectedHeader.ContainsKey(label)) {
+                throw ValidationException(
+                    ERROR_INVALID_FIELD + "crit label $label is not in the protected header",
+                    ERROR_CODE_INVALID + "CRIT"
+                )
+            }
+            if (label !in SUPPORTED_HEADER_LABELS) {
+                throw ValidationException(
+                    ERROR_INVALID_FIELD + "crit label $label is not supported",
+                    ERROR_CODE_INVALID + "CRIT"
+                )
+            }
+        }
+    }
+
     private fun validateCwtStructure(claims: CBORObject) {
 
         if (claims.type != CBORType.Map) {
@@ -148,11 +194,39 @@ class CwtValidator {
     }
 
 
+    private fun validateIssuer(claims: CBORObject) {
+        val ISS = CBORObject.FromObject(CWT_CLAIM_ISS)
+
+        if (!claims.ContainsKey(ISS)) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "Missing issuer (iss) claim",
+                ERROR_CODE_MISSING + "ISS"
+            )
+        }
+
+        val iss = claims[ISS]
+        if (iss.type != CBORType.TextString) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + "iss must be a text string",
+                ERROR_CODE_INVALID + "ISS"
+            )
+        }
+
+        try {
+            parseFullyQualifiedIssuer(iss.AsString())
+        } catch (e: IllegalArgumentException) {
+            throw ValidationException(
+                ERROR_INVALID_FIELD + (e.message ?: "Invalid issuer (iss)"),
+                ERROR_CODE_INVALID + "ISS"
+            )
+        }
+    }
+
     private fun validateNumericDates(claims: CBORObject) {
 
-        val EXP = CBORObject.FromObject(4)
-        val NBF = CBORObject.FromObject(5)
-        val IAT = CBORObject.FromObject(6)
+        val EXP = CBORObject.FromObject(CWT_CLAIM_EXP)
+        val NBF = CBORObject.FromObject(CWT_CLAIM_NBF)
+        val IAT = CBORObject.FromObject(CWT_CLAIM_IAT)
 
         val now = System.currentTimeMillis() / 1000
 
@@ -207,4 +281,8 @@ class CwtValidator {
                 credential.matches(Regex("^[0-9a-fA-F]+$"))
     }
 
+    private companion object {
+        val SUPPORTED_HEADER_LABELS =
+            setOf(COSE_HEADER_ALG, COSE_HEADER_KID, COSE_HEADER_X5T, COSE_HEADER_X5U).map { CBORObject.FromObject(it) }.toSet()
+    }
 }
