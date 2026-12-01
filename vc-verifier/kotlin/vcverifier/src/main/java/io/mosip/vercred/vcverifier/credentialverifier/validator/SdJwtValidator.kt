@@ -63,6 +63,8 @@ class SdJwtValidator {
             HASH_ALG_SHA_512 to 64
         )
         private val VALID_JWT_TYPES = setOf("vc+sd-jwt", "dc+sd-jwt")
+        // OpenID4VP 1.0 (B.3.6): aud is the full client identifier; these prefixes contain '_', so they are not URI schemes.
+        private val NON_URI_AUD_PREFIXES = listOf("x509_san_dns:")
     }
 
     fun validate(sdJwt: String, validateKeyBindingJwt: Boolean = true): ValidationStatus {
@@ -215,6 +217,12 @@ class SdJwtValidator {
 
     private fun normalizeAudForUriValidation(aud: String): String =
         aud.removePrefix("decentralized_identifier:").removePrefix("redirect_uri:")
+
+    private fun isValidAud(aud: String): Boolean {
+        val prefix = NON_URI_AUD_PREFIXES.firstOrNull { aud.startsWith(it) }
+            ?: return isValidUri(normalizeAudForUriValidation(aud))
+        return aud.removePrefix(prefix).isNotBlank()
+    }
 
     private fun validateUriClaims(payload: JSONObject) {
         listOf("aud", "nonce").forEach { field ->
@@ -469,7 +477,7 @@ class SdJwtValidator {
             )
         }
 
-        if (":" in aud && !isValidUri(normalizeAudForUriValidation(aud))) {
+        if (":" in aud && !isValidAud(aud)) {
             throw ValidationException(
                 "'aud' in Key Binding JWT must be a valid URI when containing ':'",
                 "${ERROR_CODE_INVALID}AUD"
