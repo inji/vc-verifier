@@ -17,7 +17,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.JWS_RS2
 import io.mosip.vercred.vcverifier.data.DataModel
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.data.VerificationStatus
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_X5C_CERT_VALIDITY
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_X5C_CERT_VALIDITY
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
+import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.SignatureFactory
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,9 +29,18 @@ import java.net.URI
 import java.security.PublicKey
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.logging.Logger
 import kotlin.text.Charsets.UTF_8
 
+/**
+ * Clock-skew tolerance for x5c certificate validity, the same value as mDL DS certificates
+ * (`MDOC_CLOCK_SKEW_TOLERANCE_MS`) and `JwtValidator`.
+ */
+internal const val X5C_CLOCK_SKEW_TOLERANCE_MS = 3000L
+
 object Util {
+
+    private val logger = Logger.getLogger(Util::class.java.name)
 
     var documentLoader : ConfigurableDocumentLoader? = null
 
@@ -120,6 +132,41 @@ object Util {
         val certFactory: CertificateFactory = CertificateFactory.getInstance("X.509")
         return certFactory.generateCertificate(ByteArrayInputStream(certificateBytes)) as X509Certificate
     }
+
+    /**
+     * Throws a [ValidationException] when [certificate] is outside its validity period at the
+     * current time, allowing [X5C_CLOCK_SKEW_TOLERANCE_MS] of clock skew on either side.
+     */
+    fun validateCertificateValidity(certificate: X509Certificate) {
+        val now = System.currentTimeMillis()
+        val reason = certificateValidityProblem(certificate, now) ?: return
+        logger.warning(
+            "x5c certificate is $reason: subject=${sanitizeForLog(certificate.subjectX500Principal.name)}, " +
+                    "notBefore=${toIsoUtc(certificate.notBefore.time)}, " +
+                    "notAfter=${toIsoUtc(certificate.notAfter.time)}, now=${toIsoUtc(now)}"
+        )
+        throw ValidationException(
+            ERROR_MESSAGE_INVALID_X5C_CERT_VALIDITY,
+            ERROR_CODE_INVALID_X5C_CERT_VALIDITY
+        )
+    }
+
+    /**
+     * Why [certificate] is not valid at [nowMillis], or null if it is. Fails only when
+     * `now + tolerance < notBefore` or `now - tolerance > notAfter`.
+     */
+    internal fun certificateValidityProblem(certificate: X509Certificate, nowMillis: Long): String? =
+        when {
+            nowMillis + X5C_CLOCK_SKEW_TOLERANCE_MS < certificate.notBefore.time -> "not yet valid"
+            nowMillis - X5C_CLOCK_SKEW_TOLERANCE_MS > certificate.notAfter.time -> "expired"
+            else -> null
+        }
+
+    /** Replaces control characters, so an attacker-supplied value cannot forge log lines. */
+    internal fun sanitizeForLog(value: String): String = value.replace(Regex("\\p{Cntrl}"), " ")
+
+    private fun toIsoUtc(epochMillis: Long): String =
+        DateUtils.formatEpochSecondsToIsoUtc(epochMillis / 1000)
 
     fun verifyJwt(jwt: String, publicKey: PublicKey, algorithm: String): Boolean {
         val parts = jwt.split(".")
