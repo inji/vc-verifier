@@ -9,9 +9,12 @@ import io.mockk.mockkObject
 import io.mockk.verify
 import io.mosip.vercred.vcverifier.CredentialsVerifier
 import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
@@ -162,6 +165,20 @@ class CwtVerifierTest {
         token[2] = CBORObject.FromObject(claims.EncodeToBytes())
 
         assertThrows<SignatureVerificationException> { CwtVerifier().verify(hex(token)) }
+    }
+
+    @Test
+    fun `should report a verification failure, not ERR_VC_EXPIRED, for an expired CWT with a bad signature`() {
+        val token = signedX5uFixture()
+        val claims = CBORObject.DecodeFromBytes(token[2].GetByteString())
+        // exp in 1970: the CWT is expired, and changing a signed claim breaks the signature
+        claims[CBORObject.FromObject(4)] = CBORObject.FromObject(1)
+        token[2] = CBORObject.FromObject(claims.EncodeToBytes())
+
+        val result = CredentialsVerifier().verify(hex(token), CWT_VC)
+
+        assertFalse(result.verificationStatus)
+        assertEquals(ERROR_CODE_VERIFICATION_FAILED, result.verificationErrorCode)
     }
 
     @Test
