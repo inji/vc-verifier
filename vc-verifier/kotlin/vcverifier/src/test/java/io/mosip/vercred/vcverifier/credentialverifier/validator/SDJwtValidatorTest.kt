@@ -485,6 +485,40 @@ class SdJwtValidatorTest {
         assertEquals("ERR_INVALID_SD_HASH", status.validationErrorCode)
     }
 
+    private fun withKbJwtAud(sdJwt: String, aud: String): String {
+        val parts = sdJwt.split("~").toMutableList()
+        parts[parts.lastIndex] = modifyKbJwtPayload(parts.last()) { it.put("aud", aud) }
+        return parts.joinToString("~")
+    }
+
+    @Test
+    fun `should validate KB-JWT when aud is an x509_san_dns client id`() {
+        val vc = withKbJwtAud(loadSampleSdJwt("sdJwtWithKbJwtEdDSA.txt"), "x509_san_dns:test.example.com")
+
+        val status = validator.validate(vc)
+
+        assertEquals("", status.validationMessage)
+        assertEquals("", status.validationErrorCode)
+    }
+
+    @Test
+    fun `should fail when aud has x509_san_dns prefix but no DNS name in KB-JWT`() {
+        val vc = withKbJwtAud(loadSampleSdJwt("sdJwtWithKbJwtEdDSA.txt"), "x509_san_dns:")
+
+        val status = validator.validate(vc)
+
+        assertEquals("ERR_INVALID_AUD", status.validationErrorCode)
+    }
+
+    @Test
+    fun `should fail when aud has an unrecognised prefix containing underscore in KB-JWT`() {
+        val vc = withKbJwtAud(loadSampleSdJwt("sdJwtWithKbJwtEdDSA.txt"), "unknown_prefix:test.example.com")
+
+        val status = validator.validate(vc)
+
+        assertEquals("ERR_INVALID_AUD", status.validationErrorCode)
+    }
+
     @Test
     fun `should fail when KB-JWT alg is unsupported`() {
         val originalSdJwt = loadSampleSdJwt("sdJwtWithKbJwtEdDSA.txt")
