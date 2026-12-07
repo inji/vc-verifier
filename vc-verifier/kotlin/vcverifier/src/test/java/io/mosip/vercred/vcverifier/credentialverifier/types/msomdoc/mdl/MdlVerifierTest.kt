@@ -89,7 +89,7 @@ class MdlVerifierTest {
         val credential = MdlEdgeCaseTestDataGenerator.create(includeKeyUsage = false)
 
         val exception = assertThrows(ValidationException::class.java) {
-            MsoMdocVerifier().verify(credential)
+            MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)).verify(credential)
         }
 
         assertEquals(ERROR_CODE_INVALID_DS_CERT_KEY_USAGE, exception.errorCode)
@@ -139,7 +139,7 @@ class MdlVerifierTest {
             val certificate = factory.generateCertificate(keyUsage = KeyUsage.keyCertSign)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_KEY_USAGE,
-                MsoMdocVerifier(),
+                MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)),
                 factory.create(certificate = certificate),
             )
         }
@@ -149,7 +149,7 @@ class MdlVerifierTest {
             val certificate = factory.generateCertificate(keyUsageCritical = false)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_KEY_USAGE,
-                MsoMdocVerifier(),
+                MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)),
                 factory.create(certificate = certificate),
             )
         }
@@ -159,7 +159,7 @@ class MdlVerifierTest {
             val certificate = factory.generateCertificate(ekuCritical = false)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_EKU,
-                MsoMdocVerifier(),
+                MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)),
                 factory.create(certificate = certificate),
             )
         }
@@ -169,7 +169,7 @@ class MdlVerifierTest {
             val certificate = factory.generateCertificate(ekuOid = "1.3.6.1.5.5.7.3.4")
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_EKU,
-                MsoMdocVerifier(),
+                MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)),
                 factory.create(certificate = certificate),
             )
         }
@@ -179,7 +179,7 @@ class MdlVerifierTest {
             val certificate = factory.generateCertificate(ekuOid = null)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_EKU,
-                MsoMdocVerifier(),
+                MsoMdocVerifier(MsoMdocVerificationOptions(strictMdlProfile = true)),
                 factory.create(certificate = certificate),
             )
         }

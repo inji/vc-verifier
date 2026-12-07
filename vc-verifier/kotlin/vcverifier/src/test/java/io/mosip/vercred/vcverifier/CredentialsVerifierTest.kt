@@ -328,11 +328,15 @@ class CredentialsVerifierTest {
 
         assertEquals(
             ERROR_CODE_INVALID_MDL_ELEMENT,
-            CredentialsVerifier().verify(credential, MSO_MDOC).verificationErrorCode
+            CredentialsVerifier().verify(credential, MSO_MDOC, mdocStrictProfile = true).verificationErrorCode
         )
         val relaxed = CredentialsVerifier().verify(credential, MSO_MDOC, mdocStrictProfile = false)
         assertTrue(relaxed.verificationStatus)
         assertEquals("", relaxed.verificationErrorCode)
+        // Relaxed is the default.
+        val byDefault = CredentialsVerifier().verify(credential, MSO_MDOC)
+        assertTrue(byDefault.verificationStatus)
+        assertEquals("", byDefault.verificationErrorCode)
     }
 
     @Test
@@ -415,7 +419,7 @@ class CredentialsVerifierTest {
         val wrongTypeTampered = MdlEdgeCaseTestDataGenerator.create(
             tamperedElement = "portrait" to UnicodeString("base64-portrait"),
         )
-        val result = CredentialsVerifier().verify(wrongTypeTampered, MSO_MDOC)
+        val result = CredentialsVerifier().verify(wrongTypeTampered, MSO_MDOC, mdocStrictProfile = true)
         assertFalse(result.verificationStatus)
         assertEquals(ERROR_CODE_INVALID_MDL_ELEMENT, result.verificationErrorCode)
 
@@ -424,7 +428,7 @@ class CredentialsVerifierTest {
         )
         assertEquals(
             ERROR_CODE_LIKELY_TAMPERED,
-            CredentialsVerifier().verify(rightTypeTampered, MSO_MDOC).verificationErrorCode,
+            CredentialsVerifier().verify(rightTypeTampered, MSO_MDOC, mdocStrictProfile = true).verificationErrorCode,
         )
     }
 

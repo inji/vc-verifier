@@ -62,8 +62,8 @@ Time comparisons against "now" allow 3 seconds of clock difference.
 
 ## Strict mode
 
-`CredentialsVerifier.verify(..., mdocStrictProfile = false)` turns off the two checks
-marked "Strict only" above. Everything else always runs. The flag defaults to `true` and
+`CredentialsVerifier.verify(..., mdocStrictProfile = true)` turns on the two checks
+marked "Strict only" above. Everything else always runs. The flag defaults to `false` and
 is temporary, until Inji Certify issues conformant mDLs.
 
 ## Not checked
