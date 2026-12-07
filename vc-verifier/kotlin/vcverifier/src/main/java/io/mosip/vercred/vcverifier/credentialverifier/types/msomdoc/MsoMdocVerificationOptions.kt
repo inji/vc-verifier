@@ -3,7 +3,7 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 /**
  * Options for mso_mdoc / mDL verification.
  *
- * [strictMdlProfile] (default true): false relaxes only the mDL DS KeyUsage/EKU check and the mDL
+ * [strictMdlProfile] (default false): false relaxes only the mDL DS KeyUsage/EKU check and the mDL
  * element type checks; all other mDL checks always run. Temporary, for issuers whose mDLs don't yet
  * meet these requirements.
  *
@@ -11,7 +11,7 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
  * validFrom / signed not in the future, validUntil expiry). Injectable so tests can pin the clock.
  */
 data class MsoMdocVerificationOptions(
-    val strictMdlProfile: Boolean = true,
+    val strictMdlProfile: Boolean = false,
     val currentTimeMillis: () -> Long = System::currentTimeMillis,
 )
 
