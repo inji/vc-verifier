@@ -1,0 +1,12 @@
+{
+  "keys": [
+    {
+      "crv": "Ed25519",
+      "x": "jX08S7B-Ha4WSd32x-m6nwzmWQ4Et873ustOnhYXk4M",
+      "kty": "OKP",
+      "kid": "claim169-ed25519-test",
+      "use": "sig",
+      "alg": "EdDSA"
+    }
+  ]
+}

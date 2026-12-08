@@ -2,6 +2,10 @@ package io.mosip.vercred.vcverifier.credentialverifier.validator
 
 import com.upokecenter.cbor.CBORObject
 import io.ipfs.multibase.Base16.bytesToHex
+import io.mosip.vercred.vcverifier.CredentialsVerifier
+import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_TAG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_TAG
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -86,6 +90,12 @@ class CwtValidatorTest {
             result.validationMessage.contains("Duplicate"),
             "Expected duplicate key decoding failure"
         )
+
+        val signedCwt = CBORObject.FromObjectAndTag(CBORObject.FromObjectAndTag(coseArray, COSE_SIGN1_TAG), CWT_TAG)
+        val verification = CredentialsVerifier().verify(bytesToHex(signedCwt.EncodeToBytes()), CWT_VC)
+        assertFalse(verification.verificationStatus)
+        assertEquals(result.validationErrorCode, verification.verificationErrorCode)
+        assertTrue(verification.verificationMessage.contains("Duplicate"))
     }
 
 
@@ -150,7 +160,7 @@ class CwtValidatorTest {
     @Test
     fun `test - VC is expired`() {
         val past = (System.currentTimeMillis() / 1000) - 500
-        val claims = CBORObject.NewMap().apply { Add(4, past) } // 4: exp
+        val claims = CBORObject.NewMap().apply { Add(1, "https://mosip.io"); Add(4, past) } // 1: iss, 4: exp
         val result = validator.validate(createCoseHex(payload = claims))
         assertEquals(CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED, result.validationErrorCode)
     }
@@ -158,7 +168,7 @@ class CwtValidatorTest {
     @Test
     fun `test - nbf is in future`() {
         val future = (System.currentTimeMillis() / 1000) + 1000
-        val claims = CBORObject.NewMap().apply { Add(5, future) } // 5: nbf
+        val claims = CBORObject.NewMap().apply { Add(1, "https://mosip.io"); Add(5, future) } // 1: iss, 5: nbf
         val result = validator.validate(createCoseHex(payload = claims))
         assertEquals(CredentialValidatorConstants.ERROR_CODE_CURRENT_DATE_BEFORE_PROCESSING_DATE, result.validationErrorCode)
     }
@@ -166,9 +176,36 @@ class CwtValidatorTest {
     @Test
     fun `test - iat is in future`() {
         val future = (System.currentTimeMillis() / 1000) + 1000
-        val claims = CBORObject.NewMap().apply { Add(6, future) } // 6: iat
+        val claims = CBORObject.NewMap().apply { Add(1, "https://mosip.io"); Add(6, future) } // 1: iss, 6: iat
         val result = validator.validate(createCoseHex(payload = claims))
         assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "IAT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `test - missing iss claim`() {
+        val claims = CBORObject.NewMap().apply { Add(4, (System.currentTimeMillis() / 1000) + 3600) }
+        val result = validator.validate(createCoseHex(payload = claims))
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_MISSING + "ISS", result.validationErrorCode)
+    }
+
+    @Test
+    fun `test - bare non-URI iss is rejected`() {
+        val claims = CBORObject.NewMap().apply {
+            Add(1, "mosip-issuer")
+            Add(4, (System.currentTimeMillis() / 1000) + 3600)
+        }
+        val result = validator.validate(createCoseHex(payload = claims))
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "ISS", result.validationErrorCode)
+    }
+
+    @Test
+    fun `test - did iss is accepted`() {
+        val claims = CBORObject.NewMap().apply {
+            Add(1, "did:web:mosip.io")
+            Add(4, (System.currentTimeMillis() / 1000) + 3600)
+        }
+        val result = validator.validate(createCoseHex(payload = claims))
+        assertEquals("", result.validationErrorCode)
     }
 
     @Test
@@ -184,7 +221,7 @@ class CwtValidatorTest {
             Add(4, expiration)
             Add(5, notBefore)
             Add(6, issuedAt)
-            Add(1, "mosip-issuer")
+            Add(1, "https://mosip-issuer.mosip.io")
         }
 
 
@@ -206,5 +243,83 @@ class CwtValidatorTest {
 
         assertEquals("", result.validationErrorCode, "Error code should be empty on success")
         assertEquals("", result.validationMessage, "Message should be empty on success")
+    }
+
+    private val issuerOnlyPayload = CBORObject.NewMap().apply { Add(1, "https://mosip.io") }
+
+    @Test
+    fun `rejects malformed issuer values and accepts uppercase HTTPS`() {
+        for (issuer in listOf(123, "mosip.io", "https://", "did:")) {
+            val payload = CBORObject.NewMap().apply { Add(1, issuer) }
+            val result = validator.validate(createCoseHex(payload = payload))
+            assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "ISS", result.validationErrorCode)
+        }
+        val uppercaseHttps = CBORObject.NewMap().apply { Add(1, "HTTPS://mosip.io") }
+        assertEquals("", validator.validate(createCoseHex(payload = uppercaseHttps)).validationErrorCode)
+    }
+
+    @Test
+    fun `rejects expiration at the current second and a five minute clock skew`() {
+        val now = System.currentTimeMillis() / 1000
+        val cases = listOf(
+            Triple(4, now, CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED),
+            Triple(4, now - 300, CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED),
+            Triple(5, now + 300, CredentialValidatorConstants.ERROR_CODE_CURRENT_DATE_BEFORE_PROCESSING_DATE),
+            Triple(6, now + 300, CredentialValidatorConstants.ERROR_CODE_INVALID + "IAT"),
+        )
+        for ((claim, time, code) in cases) {
+            val payload = CBORObject.NewMap().apply { Add(1, "https://mosip.io"); Add(claim, time) }
+            assertEquals(code, validator.validate(createCoseHex(payload = payload)).validationErrorCode)
+        }
+    }
+
+    private fun protectedWithX5t(): CBORObject = CBORObject.NewMap().apply {
+        Add(1, -7)
+        Add(34, CBORObject.NewArray().apply { Add(-16); Add(ByteArray(32)) })
+    }
+
+    @Test
+    fun `crit naming a header label the verifier does not process should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(-70000) }); Add(-70000, 1) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit naming a label missing from the protected header should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(35) }) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit in the unprotected header should fail`() {
+        val unprotected = CBORObject.NewMap().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
+
+        val result = validator.validate(createCoseHex(protected = protectedWithX5t(), unprotected = unprotected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `empty crit should fail`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray()) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
+    }
+
+    @Test
+    fun `crit naming x5t that is present in the protected header should pass`() {
+        val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
+
+        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+
+        assertEquals("", result.validationErrorCode)
     }
 }
