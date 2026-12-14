@@ -7,6 +7,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_SIGN1_TAG
 import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_TAG
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
+import io.mosip.vercred.vcverifier.utils.CwtKeyHeaders
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Assertions.*
@@ -278,11 +279,83 @@ class CwtValidatorTest {
         Add(34, CBORObject.NewArray().apply { Add(-16); Add(ByteArray(32)) })
     }
 
+    private fun unprotectedWithX5u(): CBORObject = CBORObject.NewMap().apply { Add(35, "https://mosip.io/cert.der") }
+
+    private fun assertKeyHeaderRejected(message: String, protected: CBORObject, unprotected: CBORObject = CBORObject.NewMap()) {
+        val result = validator.validate(createCoseHex(protected = protected, unprotected = unprotected, payload = issuerOnlyPayload))
+
+        assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "KEY_HEADERS", result.validationErrorCode)
+        assertTrue(result.validationMessage.contains(message), result.validationMessage)
+    }
+
+    @Test
+    fun `x5chain in the protected header should fail`() {
+        assertKeyHeaderRejected(
+            CwtKeyHeaders.EMBEDDED_CERTIFICATE_UNSUPPORTED,
+            CBORObject.NewMap().apply { Add(1, -7); Add(33, ByteArray(8)) }
+        )
+    }
+
+    @Test
+    fun `x5chain in the unprotected header should fail`() {
+        assertKeyHeaderRejected(
+            CwtKeyHeaders.EMBEDDED_CERTIFICATE_UNSUPPORTED,
+            CBORObject.NewMap().apply { Add(1, -7) },
+            CBORObject.NewMap().apply { Add(33, ByteArray(8)) }
+        )
+    }
+
+    @Test
+    fun `x5bag in the protected header should fail`() {
+        assertKeyHeaderRejected(
+            CwtKeyHeaders.EMBEDDED_CERTIFICATE_UNSUPPORTED,
+            CBORObject.NewMap().apply { Add(1, -7); Add(32, ByteArray(8)) }
+        )
+    }
+
+    @Test
+    fun `x5bag in the unprotected header should fail`() {
+        assertKeyHeaderRejected(
+            CwtKeyHeaders.EMBEDDED_CERTIFICATE_UNSUPPORTED,
+            CBORObject.NewMap().apply { Add(1, -7) },
+            CBORObject.NewMap().apply { Add(32, ByteArray(8)) }
+        )
+    }
+
+    @Test
+    fun `x5t without x5u should fail`() {
+        assertKeyHeaderRejected(CwtKeyHeaders.X5T_WITHOUT_X5U_UNSUPPORTED, protectedWithX5t())
+    }
+
+    @Test
+    fun `x5u without a protected x5t should fail`() {
+        assertKeyHeaderRejected(
+            CwtKeyHeaders.X5U_REQUIRES_PROTECTED_X5T,
+            CBORObject.NewMap().apply { Add(1, -7) },
+            unprotectedWithX5u()
+        )
+    }
+
+    @Test
+    fun `x5u with an x5t only in the unprotected header should fail`() {
+        val unprotected = unprotectedWithX5u().apply { Add(34, CBORObject.NewArray().apply { Add(-16); Add(ByteArray(32)) }) }
+
+        assertKeyHeaderRejected(CwtKeyHeaders.X5U_REQUIRES_PROTECTED_X5T, CBORObject.NewMap().apply { Add(1, -7) }, unprotected)
+    }
+
+    @Test
+    fun `x5u in either header with a protected x5t should pass`() {
+        val protectedWithBoth = protectedWithX5t().apply { Add(35, "https://mosip.io/cert.der") }
+
+        assertEquals("", validator.validate(createCoseHex(protected = protectedWithBoth, payload = issuerOnlyPayload)).validationErrorCode)
+        assertEquals("", validator.validate(createCoseHex(protected = protectedWithX5t(), unprotected = unprotectedWithX5u(), payload = issuerOnlyPayload)).validationErrorCode)
+    }
+
     @Test
     fun `crit naming a header label the verifier does not process should fail`() {
         val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(-70000) }); Add(-70000, 1) }
 
-        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+        val result = validator.validate(createCoseHex(protected = protected, unprotected = unprotectedWithX5u(), payload = issuerOnlyPayload))
 
         assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
     }
@@ -291,14 +364,14 @@ class CwtValidatorTest {
     fun `crit naming a label missing from the protected header should fail`() {
         val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(35) }) }
 
-        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+        val result = validator.validate(createCoseHex(protected = protected, unprotected = unprotectedWithX5u(), payload = issuerOnlyPayload))
 
         assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
     }
 
     @Test
     fun `crit in the unprotected header should fail`() {
-        val unprotected = CBORObject.NewMap().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
+        val unprotected = unprotectedWithX5u().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
 
         val result = validator.validate(createCoseHex(protected = protectedWithX5t(), unprotected = unprotected, payload = issuerOnlyPayload))
 
@@ -309,7 +382,7 @@ class CwtValidatorTest {
     fun `empty crit should fail`() {
         val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray()) }
 
-        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+        val result = validator.validate(createCoseHex(protected = protected, unprotected = unprotectedWithX5u(), payload = issuerOnlyPayload))
 
         assertEquals(CredentialValidatorConstants.ERROR_CODE_INVALID + "CRIT", result.validationErrorCode)
     }
@@ -318,7 +391,7 @@ class CwtValidatorTest {
     fun `crit naming x5t that is present in the protected header should pass`() {
         val protected = protectedWithX5t().apply { Add(2, CBORObject.NewArray().apply { Add(34) }) }
 
-        val result = validator.validate(createCoseHex(protected = protected, payload = issuerOnlyPayload))
+        val result = validator.validate(createCoseHex(protected = protected, unprotected = unprotectedWithX5u(), payload = issuerOnlyPayload))
 
         assertEquals("", result.validationErrorCode)
     }

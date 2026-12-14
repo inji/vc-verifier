@@ -99,17 +99,11 @@ class X5uPublicKeyResolver {
         return items
     }
 
-    // x5t picks the end-entity certificate out of a bundle. With no x5t only a single certificate is unambiguous.
-    private fun selectEndEntity(certs: List<X509Certificate>, x5t: X5tHash?): X509Certificate {
-        if (x5t != null) {
-            return certs.firstOrNull { X5tCertificateMatcher.matches(it, x5t) }
-                ?: throw PublicKeyNotFoundException("x5u certificate does not match the x5t thumbprint")
-        }
-        if (certs.size != 1) throw PublicKeyNotFoundException("x5u returned several certificates and no x5t to pick one")
-        return certs[0]
-    }
+    private fun selectEndEntity(certs: List<X509Certificate>, x5t: X5tHash): X509Certificate =
+        certs.firstOrNull { X5tCertificateMatcher.matches(it, x5t) }
+            ?: throw PublicKeyNotFoundException("x5u certificate does not match the x5t thumbprint")
 
-    fun resolve(uri: String, issuer: URI, x5t: X5tHash? = null): PublicKey {
+    fun resolve(uri: String, issuer: URI, x5t: X5tHash): PublicKey {
         requireBoundedPlainUrl(uri)
         requireHttps(uri)
         requireSameHostAsIssuer(uri, issuer)

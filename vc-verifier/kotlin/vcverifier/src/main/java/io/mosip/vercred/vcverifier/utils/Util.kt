@@ -24,7 +24,6 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.URISyntaxException
-import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate

@@ -11,6 +11,8 @@ object CwtConstants {
     const val COSE_HEADER_KID = 4
     const val COSE_HEADER_X5T = 34
     const val COSE_HEADER_X5U = 35
+    const val COSE_HEADER_BAG = 32
+    const val COSE_HEADER_CHAIN = 33
 
     const val CWT_CLAIM_ISS = 1
     const val CWT_CLAIM_EXP = 4

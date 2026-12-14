@@ -27,6 +27,7 @@ import io.mosip.vercred.vcverifier.constants.CwtConstants.CWT_CLAIM_NBF
 import io.mosip.vercred.vcverifier.data.ValidationStatus
 
 import io.mosip.vercred.vcverifier.exception.ValidationException
+import io.mosip.vercred.vcverifier.utils.CwtKeyHeaders
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
 import io.mosip.vercred.vcverifier.utils.Util.parseFullyQualifiedIssuer
 import io.mosip.vercred.vcverifier.utils.Util.validateNumericDate
@@ -55,6 +56,7 @@ class CwtValidator {
 
             val protectedHeader = decodeProtectedHeader(coseObj)
             validateProtectedHeader(protectedHeader)
+            validateKeyHeaders(protectedHeader, coseObj[1])
             validateCriticalHeaders(protectedHeader, coseObj[1])
 
             val claims = decodeCwtClaims(coseObj)
@@ -147,6 +149,11 @@ class CwtValidator {
                 ERROR_CODE_INVALID + "ALG"
             )
         }
+    }
+
+    private fun validateKeyHeaders(protectedHeader: CBORObject, unprotectedHeader: CBORObject) {
+        val violation = CwtKeyHeaders.findViolation(protectedHeader, unprotectedHeader) ?: return
+        throw ValidationException(ERROR_INVALID_FIELD + violation, ERROR_CODE_INVALID + "KEY_HEADERS")
     }
 
 

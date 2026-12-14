@@ -59,6 +59,9 @@ Currently, only Verifiable Presentations containing `ldp_vc` credentials are sup
 
 ## 2.3 Limitations
 * RSA-based algorithms (e.g., RS256 / PS256) are not supported for CWT verification due to limitations in the currently used COSE cryptographic library, which does not provide RSA signature verification support for COSE_Sign1.
+* **CWT: no issuer trust check.** "Same host as `iss`" is not a trust check. A `true` result only means that the host named in `iss` signed the QR, so callers must check `iss` against their own list of trusted issuers (`TODO(R15)`).
+* **CWT: outbound requests are chosen by the QR.** The verifier fetches the `x5u` URL and the JWKS URL built from `iss`. On a server this can reach internal hosts, and network errors are returned in `VerificationResult.message`, so server deployments should restrict outbound traffic.
+* **CWT: embedded certificates are not supported.** `x5chain` / `x5bag`, and `x5t` without `x5u`, are rejected. Only `x5u` pinned by a protected `x5t` is supported. See [CWT VC support](../../doc/cwt-vc-verification-support.md).
 
 
 ## 3. Validation Flow
@@ -182,10 +185,27 @@ as defined by the IETF CWT and COSE specifications.
     * Validates presence of mandatory `alg` header
     * Ensures `alg` is a numeric COSE algorithm identifier
 
+* **Key header validation:**
+
+    * Rejects `x5chain` and `x5bag` in either header
+    * Rejects `x5t` without `x5u`
+    * Requires a protected `x5t` whenever `x5u` is present
+
+* **Critical header (`crit`) validation (RFC 9052 section 3.1):**
+
+    * Rejects `crit` in the unprotected header
+    * Requires `crit` to be a non-empty array
+    * Requires every `crit` label to be present in the protected header and supported (`alg`, `kid`, `x5t`, `x5u`)
+
 * **CWT payload validation:**
 
     * Decodes the payload into a CBOR map containing CWT claims
     * Rejects non-map payload structures
+
+* **Issuer (`iss`) validation:**
+
+    * `iss` must be present and a fully qualified `did:` or `http(s)` URI
+    * Bare hostnames and malformed URIs are rejected
 
 * **Numeric date validation (RFC 8392):**
 
@@ -275,7 +295,7 @@ and [IETF SD-JWT](https://datatracker.ietf.org/doc/draft-ietf-oauth-selective-di
 | `mso_mdoc`    | COSE (CBOR Object Signing and Encryption)                              | ES256                                        | Uses COSE_Sign1                                                                           |
 | `vc+sd-jwt`   | X.509 Certificate, JWT VC Issuer Metadata/JWKS, DID `kid` | PS256, RS256, EdDSA (Ed25519), ES256, ES256K | -                                                                                         |
 | `dc+sd-jwt`   | X.509 Certificate, JWT VC Issuer Metadata/JWKS, DID `kid` | PS256, RS256, EdDSA (Ed25519), ES256, ES256K | -                                                                                         |
-| `cwt_vc`      | COSE_Sign1 (CBOR Web Token – RFC 8392)                                 | ES256, EdDSA (COSE alg based)                | COSE_Sign1                                                                                |
+| `cwt_vc`      | X.509 Certificate (`x5u` + `x5t`), Issuer JWKS, DID                    | ES256, EdDSA (COSE alg based)                | COSE_Sign1                                                                                |
 | `jwt_vc_json` | JSON Web Signature (JWS) with issuer-based key resolution              | PS256, RS256, ES256, ES256K, EdDSA (Ed25519) | RFC 7515 JWS — key resolved via embedded JWK, `jku`, `kid`, or `iss` DID/HTTPS endpoint   |
 
 ### 4.2 Verifiable Presentation (VP) Verification
@@ -391,7 +411,7 @@ The `CredentialVerifier` class provides methods to verify Verifiable Credentials
 multiple formats, including LDP VC, MSO MDOC, and SD-JWT. It supports signature verification, schema
 validation, and credential status checks based on the StatusList2021 specification.
 
- **Verify and Obtain Credential status**
+**Verify and Obtain Credential status**
 
 ```kotlin
 fun verifyAndGetCredentialStatus(
@@ -877,11 +897,11 @@ The verifier extracts the public key differently based on the credential format.
 - For LDP-VCs and Verifiable Presentations, the key is resolved from the proof’s verificationMethod, which may point to a DID URL (did:web, did:key, did:jwk) or an HTTPS endpoint containing a JWK/PEM/Multibase/HEX key. The verifier dereferences this URL, loads the corresponding document, and extracts the public key using the appropriate encoding.
 - For SD-JWT and DC-SD-JWT credentials, the issuer's public key is not resolved through verificationMethod; instead, it comes from the cnf (confirmation) claim inside the SD-JWT payload—either cnf.jwk or a cnf.kid mapping to a JWKS. This provides the public key required to verify the optional key-binding proof.
 - For JWT VC JSON (`jwt_vc_json`) credentials, the public key is resolved from the JWT header and payload using the following priority order:
-  1. **Embedded JWK** (`jwk` header parameter) — the public key is directly extracted from the header.
-  2. **JKU + KID** (`jku` header parameter) — the JWK Set URI is fetched and the key matching `kid` is used.
-  3. **KID as DID/HTTP URL** — if `kid` starts with `did:` or `http`, it is resolved directly as a URI.
-  4. **Issuer DID + KID fragment** — if `kid` is a fragment (e.g., `#key-1`) and `iss` is a DID, they are combined into a full DID URL for resolution.
-  5. **Issuer URI** (`iss`) — used as a fallback when no other key hint is present.
+    1. **Embedded JWK** (`jwk` header parameter) — the public key is directly extracted from the header.
+    2. **JKU + KID** (`jku` header parameter) — the JWK Set URI is fetched and the key matching `kid` is used.
+    3. **KID as DID/HTTP URL** — if `kid` starts with `did:` or `http`, it is resolved directly as a URI.
+    4. **Issuer DID + KID fragment** — if `kid` is a fragment (e.g., `#key-1`) and `iss` is a DID, they are combined into a full DID URL for resolution.
+    5. **Issuer URI** (`iss`) — used as a fallback when no other key hint is present.
 
 ### Resolution Mechanisms
 
@@ -1044,6 +1064,8 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 | COSE tag missing       | ERR_INVALID_CWT_TAG                     |
 | issuer (iss) missing   | ERR_MISSING_ISS                         |
 | issuer (iss) invalid   | ERR_INVALID_ISS                         |
+| key headers            | ERR_INVALID_KEY_HEADERS                 |
+| critical headers       | ERR_INVALID_CRIT                        |
 | public key not found   | ERR_PUBLIC_KEY_NOT_FOUND                |
 | signature verification | ERR_INVALID_SIGNATURE                   |
 

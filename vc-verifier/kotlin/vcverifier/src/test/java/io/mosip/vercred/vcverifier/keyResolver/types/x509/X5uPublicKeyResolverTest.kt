@@ -76,11 +76,6 @@ class X5uPublicKeyResolverTest {
     }
 
     @Test
-    fun `still resolves when no x5t is present`() {
-        assertNotNull(X5uPublicKeyResolver().resolve(x5u, issuer))
-    }
-
-    @Test
     fun `rejects cert whose hash differs from x5t`() {
         val tampered = leafSha256.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
         assertThrows<PublicKeyNotFoundException> {
@@ -111,12 +106,6 @@ class X5uPublicKeyResolverTest {
     }
 
     @Test
-    fun `rejects several certificates when there is no x5t to pick one`() {
-        assertThrows<PublicKeyNotFoundException> { X5uPublicKeyResolver().resolve(urlFor("two-certs"), issuer) }
-        assertNotNull(X5uPublicKeyResolver().resolve(urlFor("two-certs"), issuer, X5tHash(-16L, leafSha256)))
-    }
-
-    @Test
     fun `selects the thumbprint match from a multi-certificate bundle`() {
         val factory = CertificateFactory.getInstance("X.509")
         val first = factory.generateCertificate(ByteArrayInputStream(classpathBytes("cwt_vc/x5u-signer-cert.der")))
@@ -141,11 +130,11 @@ class X5uPublicKeyResolverTest {
         val resolver = X5uPublicKeyResolver()
         val hash = X5tHash(-16L, leafSha256)
         every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns
-            FetchedResource("application/cose-x509", ByteArray(certificate.size * 10) { certificate[it % certificate.size] })
+                FetchedResource("application/cose-x509", ByteArray(certificate.size * 10) { certificate[it % certificate.size] })
         assertNotNull(resolver.resolve(url, issuer, hash))
         for (count in listOf(0, 11)) {
             every { NetworkManagerClient.sendHTTPRequestForResource(url) } returns
-                FetchedResource("application/cose-x509", ByteArray(certificate.size * count) { certificate[it % certificate.size] })
+                    FetchedResource("application/cose-x509", ByteArray(certificate.size * count) { certificate[it % certificate.size] })
             val failure = assertThrows<PublicKeyNotFoundException> { resolver.resolve(url, issuer, hash) }
             assertTrue(failure.message.orEmpty().contains("Unexpected number of certificates: $count"))
         }
@@ -220,7 +209,7 @@ class X5uPublicKeyResolverTest {
         val hash = X5tHash(-16L, leafSha256)
         val mixedCase = "https://ISSUER.example.com/leaf-cert.der"
         every { NetworkManagerClient.sendHTTPRequestForResource(mixedCase) } returns
-            FetchedResource("application/pkix-cert", classpathBytes("cwt_vc/x5u-leaf-cert.der"))
+                FetchedResource("application/pkix-cert", classpathBytes("cwt_vc/x5u-leaf-cert.der"))
         assertNotNull(resolver.resolve(mixedCase, issuer, hash))
 
         for (host in listOf("other.example.com", "certs.issuer.example.com", "127.0.0.1")) {

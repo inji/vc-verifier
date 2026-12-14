@@ -223,19 +223,51 @@ class CwtVerifierTest {
     private fun hex(token: CBORObject): String = bytesToHex(token.EncodeToBytes())
 
     @Test
-    fun `should ignore x5u carried only in the unprotected header`() {
+    fun `should reject x5u carried only in the unprotected header when no protected x5t pins it`() {
         // Earlier tests already hit sendHTTPRequestForResource, so wipe the call history (keep stubs) before counting.
         clearMocks(NetworkManagerClient.Companion, answers = false)
-        every {
-            NetworkManagerClient.sendHTTPRequest("https://issuer.example.com/.well-known/jwks.json", any())
-        } returns null
         val coseHex = readClasspathFile("cwt_vc/unprotected-x5u-cwt.hex")
             .replace("\\s".toRegex(), "")
 
-        assertThrows<PublicKeyNotFoundException> {
-            CwtVerifier().verify(coseHex)
-        }
+        val failure = assertThrows<SignatureVerificationException> { CwtVerifier().verify(coseHex) }
+        assertTrue(failure.message.orEmpty().contains("x5u requires a protected x5t"))
         verify(exactly = 0) { NetworkManagerClient.sendHTTPRequestForResource(unprotectedOnlyX5uUrl) }
+    }
+
+    private fun assertKeyHeaderRejected(token: CBORObject, message: String) {
+        clearMocks(NetworkManagerClient.Companion, answers = false)
+
+        val failure = assertThrows<SignatureVerificationException> { CwtVerifier().verify(hex(token)) }
+        assertTrue(failure.message.orEmpty().contains(message), failure.message)
+        verify(exactly = 0) { NetworkManagerClient.sendHTTPRequestForResource(signerCertUrl) }
+    }
+
+    private fun withProtectedHeader(token: CBORObject, change: (CBORObject) -> Unit): CBORObject {
+        val protected = CBORObject.DecodeFromBytes(token[0].GetByteString())
+        change(protected)
+        token[0] = CBORObject.FromObject(protected.EncodeToBytes())
+        return token
+    }
+
+    @Test
+    fun `should reject x5chain in the unprotected header`() {
+        val token = signedX5uFixture().also { it[1].Add(33, ByteArray(8)) }
+
+        assertKeyHeaderRejected(token, "x5chain/x5bag are not supported")
+    }
+
+    @Test
+    fun `should reject x5bag in the protected header`() {
+        val token = withProtectedHeader(signedX5uFixture()) { it.Add(32, ByteArray(8)) }
+
+        assertKeyHeaderRejected(token, "x5chain/x5bag are not supported")
+    }
+
+    @Test
+    fun `should reject x5t without x5u instead of falling back to the issuer JWKS`() {
+        val token = withProtectedHeader(signedX5uFixture()) { it.Remove(CBORObject.FromObject(35)) }
+
+        assertKeyHeaderRejected(token, "x5t without x5u is not supported")
     }
 
     @Test
@@ -375,13 +407,15 @@ class CwtVerifierTest {
         val protected = CBORObject.NewMap().apply { Add(1, -8) }
         assertTrue(CwtVerifier().verify(signEd25519Cwt(did, protected, CBORObject.NewMap(), keyPair.private)))
 
-        // With no x5u, these headers stay outside key selection and the legacy JWKS key still verifies.
         for (header in listOf(32, 33)) {
             val unprotected = CBORObject.NewMap().apply {
                 Add(header, Files.readAllBytes(ResourceUtils.getFile(
                     ResourceUtils.CLASSPATH_URL_PREFIX + "cwt_vc/x5u-signer-cert.der").toPath()))
             }
-            assertTrue(CwtVerifier().verify(signEd25519Cwt(issuer, protected, unprotected, keyPair.private)))
+            val embeddedCertRejected = assertThrows<SignatureVerificationException> {
+                CwtVerifier().verify(signEd25519Cwt(issuer, protected, unprotected, keyPair.private))
+            }
+            assertTrue(embeddedCertRejected.message.orEmpty().contains("x5chain/x5bag are not supported"))
         }
     }
 

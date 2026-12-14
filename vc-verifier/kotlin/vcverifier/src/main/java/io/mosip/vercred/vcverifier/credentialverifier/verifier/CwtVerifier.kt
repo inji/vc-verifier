@@ -24,6 +24,7 @@ import io.mosip.vercred.vcverifier.keyResolver.PublicKeyResolverFactory
 import io.mosip.vercred.vcverifier.keyResolver.types.x509.X5tHash
 import io.mosip.vercred.vcverifier.keyResolver.types.x509.X5uPublicKeyResolver
 import io.mosip.vercred.vcverifier.signature.impl.ED25519SignatureVerifierImpl
+import io.mosip.vercred.vcverifier.utils.CwtKeyHeaders
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
 import io.mosip.vercred.vcverifier.utils.Util.parseFullyQualifiedIssuer
 import io.mosip.vercred.vcverifier.utils.Util.toCoseBytes
@@ -85,15 +86,14 @@ class CwtVerifier {
         return X5tHash(algorithm, x5t[1].GetByteString())
     }
 
-    // COSE header label 35 (x5u) - RFC 9360. Protected x5u is always read. An unprotected x5u is read only when a
-    // protected x5t is present, because the signed thumbprint then binds the downloaded certificate.
+    // COSE header label 35 (x5u) - RFC 9360. Protected x5u is read first, an unprotected x5u only when it is absent.
+    // Either way CwtKeyHeaders requires a protected x5t to pin the certificate.
     // A malformed x5u fails verification instead of falling back to the issuer JWKS.
-    private fun extractX5u(coseObj: CBORObject, x5t: X5tHash?): String? {
+    private fun extractX5u(coseObj: CBORObject): String? {
         val X5U = CBORObject.FromObject(COSE_HEADER_X5U)
 
         val x5uFromProtectedHeader = protectedHeader(coseObj)?.get(X5U)
-        val x5uFromUnprotectedHeader = coseObj[1]?.get(X5U)
-        val x5u = x5uFromProtectedHeader ?: x5t?.let { x5uFromUnprotectedHeader }
+        val x5u = x5uFromProtectedHeader ?: coseObj[1]?.get(X5U)
         if (x5u == null) return null
         if (x5u.type != CBORType.TextString) {
             throw SignatureVerificationException("Invalid x5u header")
@@ -102,11 +102,10 @@ class CwtVerifier {
     }
 
     private fun resolvePublicKey(coseObj: CBORObject, issuer: URI, kid: String?): PublicKey {
-        val x5t = extractX5t(coseObj)
-        val x5u = extractX5u(coseObj, x5t)
+        val x5u = extractX5u(coseObj)
         if (x5u != null) {
             // RFC 9360: a signed x5t must pin the certificate behind x5u, otherwise the downloaded key is not bound to the token.
-            if (x5t == null) throw SignatureVerificationException("x5u requires a protected x5t header")
+            val x5t = extractX5t(coseObj) ?: throw SignatureVerificationException(CwtKeyHeaders.X5U_REQUIRES_PROTECTED_X5T)
             return X5uPublicKeyResolver().resolve(x5u, issuer, x5t)
         }
 
@@ -205,6 +204,9 @@ class CwtVerifier {
             val decoded = CBORObject.DecodeFromBytes(inputBytes)
             val coseObj = requireAndUnwrapCwt(decoded)
             validateCoseStructure(coseObj)
+            CwtKeyHeaders.findViolation(protectedHeader(coseObj), coseObj[1])?.let {
+                throw SignatureVerificationException(it)
+            }
             val sign1 = parseCoseSign1(toCoseBytes(coseObj))
             val claims = extractClaims(coseObj)
             val kid = extractKid(coseObj)
