@@ -1,8 +1,8 @@
 package io.mosip.vercred.vcverifier.utils
 
 import com.upokecenter.cbor.CBORObject
-import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_BAG
-import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_CHAIN
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5BAG
+import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5CHAIN
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5T
 import io.mosip.vercred.vcverifier.constants.CwtConstants.COSE_HEADER_X5U
 
@@ -20,7 +20,7 @@ object CwtKeyHeaders {
         val headers = listOfNotNull(protectedHeader, unprotectedHeader)
         fun anyHas(label: Int) = headers.any { it.ContainsKey(label) }
 
-        if (anyHas(COSE_HEADER_CHAIN) || anyHas(COSE_HEADER_BAG)) return EMBEDDED_CERTIFICATE_UNSUPPORTED
+        if (anyHas(COSE_HEADER_X5CHAIN) || anyHas(COSE_HEADER_X5BAG)) return EMBEDDED_CERTIFICATE_UNSUPPORTED
         val hasProtectedX5t = protectedHeader?.ContainsKey(COSE_HEADER_X5T) == true
         val hasX5u = anyHas(COSE_HEADER_X5U)
         if (hasX5u && !hasProtectedX5t) return X5U_REQUIRES_PROTECTED_X5T
