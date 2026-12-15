@@ -18,7 +18,7 @@ class PublicKeyResolverFactory {
     fun get(verificationMethod: URI, keyId: String? = null): PublicKey {
         val verificationMethodStr = verificationMethod.toString()
         return when {
-            verificationMethodStr.startsWith(DID_PREFIX) -> DidPublicKeyResolver().resolve(verificationMethod.toString())
+            verificationMethodStr.startsWith(DID_PREFIX) -> DidPublicKeyResolver().resolve(verificationMethod.toString(), keyId)
             verificationMethodStr.startsWith(HTTP_PREFIX) && verificationMethodStr.endsWith(JWKS_SUFFIX) -> JwksPublicKeyResolver().resolve(verificationMethod.toString(),keyId)
             verificationMethodStr.startsWith(HTTP_PREFIX) -> HttpsPublicKeyResolver().resolve(verificationMethod.toString())
             else -> throw PublicKeyTypeNotSupportedException("Public Key type is not supported")

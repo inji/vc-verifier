@@ -124,4 +124,21 @@ class PublicKeyResolverFactoryTest {
         }
     }
 
+    @Test
+    fun `should forward the key id to the did resolver`() {
+        val mockResponse = mapOf(
+            "verificationMethod" to listOf(
+                mapOf(
+                    "id" to "did:web:example.com#ABC123",
+                    "type" to "Ed25519VerificationKey2020",
+                    "publicKeyMultibase" to "z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+                )
+            )
+        )
+        every {
+            sendHTTPRequest("https://example.com/.well-known/did.json", HttpMethod.GET)
+        } returns mockResponse
+
+        assertDoesNotThrow { factory.get(URI("did:web:example.com"), "ABC123") }
+    }
 }
