@@ -18,7 +18,7 @@ This document provides a comprehensive overview of validating and verifying **CW
     - Retrieves issuer public key from `/.well-known/jwks.json` when `iss` is an HTTP(S) URL.
 - **DID Issuer**
     - Resolves the public key when `iss` is a `did:web`, `did:key` or `did:jwk` URI.
-    - For `did:web`, `kid` is the bare key fragment and the verification method `<iss>#<kid>` is selected by exact id match.
+    - For `did:web`, `kid` may be a bare fragment, `#fragment`, the issuer DID, or a DID URL under `iss`; any other DID or URL is rejected.
 
 ### Rejected key headers
 

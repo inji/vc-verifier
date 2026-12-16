@@ -125,7 +125,7 @@ class PublicKeyResolverFactoryTest {
     }
 
     @Test
-    fun `should forward the key id to the did resolver`() {
+    fun `should look up a did key by the did url and not by the key id`() {
         val mockResponse = mapOf(
             "verificationMethod" to listOf(
                 mapOf(
@@ -139,6 +139,6 @@ class PublicKeyResolverFactoryTest {
             sendHTTPRequest("https://example.com/.well-known/did.json", HttpMethod.GET)
         } returns mockResponse
 
-        assertDoesNotThrow { factory.get(URI("did:web:example.com"), "ABC123") }
+        assertDoesNotThrow { factory.get(URI("did:web:example.com#ABC123"), "unrelated-kid") }
     }
 }

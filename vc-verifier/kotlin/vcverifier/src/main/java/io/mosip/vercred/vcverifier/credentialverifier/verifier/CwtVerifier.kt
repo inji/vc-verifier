@@ -101,6 +101,24 @@ class CwtVerifier {
         return x5u.AsString()
     }
 
+    // kid is chosen by the token creator, so it may only select a key that iss controls.
+    // Otherwise anyone could name their own DID or URL and sign as any issuer.
+    private fun verificationMethodUri(issuer: URI, kid: String?): URI =
+        when (issuer.scheme?.lowercase()) {
+            "http", "https" -> URI("${issuer.toString().removeSuffix("/")}/.well-known/jwks.json")
+            "did" -> URI.create(didKeyUrl(issuer.toString(), kid))
+            else -> issuer
+        }
+
+    private fun didKeyUrl(did: String, kid: String?): String = when {
+        kid.isNullOrBlank() -> did
+        kid.startsWith("#") -> "$did$kid"
+        kid == did || kid.startsWith("$did#") -> kid
+        kid.startsWith("did:") || kid.contains("://") ->
+            throw SignatureVerificationException("CWT kid is not controlled by the issuer")
+        else -> "$did#$kid"
+    }
+
     private fun resolvePublicKey(coseObj: CBORObject, issuer: URI, kid: String?): PublicKey {
         val x5u = extractX5u(coseObj)
         if (x5u != null) {
@@ -109,10 +127,7 @@ class CwtVerifier {
             return X5uPublicKeyResolver().resolve(x5u, issuer, x5t)
         }
 
-        val verificationMethod = when (issuer.scheme?.lowercase()) {
-            "http", "https" -> URI("${issuer.toString().removeSuffix("/")}/.well-known/jwks.json")
-            else -> issuer
-        }
+        val verificationMethod = verificationMethodUri(issuer, kid)
         return PublicKeyResolverFactory().get(verificationMethod, kid)
     }
 
@@ -136,7 +151,6 @@ class CwtVerifier {
 
         return null
     }
-
 
     private fun extractClaims(coseObj: CBORObject): CBORObject {
         val payloadBytes = coseObj[2].GetByteString()
@@ -211,7 +225,7 @@ class CwtVerifier {
             val claims = extractClaims(coseObj)
             val kid = extractKid(coseObj)
 
-            var issuer = extractIssuer(claims)
+            val issuer = extractIssuer(claims)
             val publicKey = resolvePublicKey(coseObj, issuer, kid)
 
             verifySignature(sign1, publicKey)

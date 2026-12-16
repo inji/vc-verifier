@@ -4,7 +4,6 @@ import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
-import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import io.mosip.vercred.vcverifier.constants.DidMethod
@@ -129,27 +128,29 @@ class DidPublicKeyResolverTest {
         assertArrayEquals(unpaddedKey.encoded, paddedKeyWithFragment.encoded)
     }
 
-    private fun resolvedDidUrl(uri: String, keyId: String?): String {
-        val parsed = slot<ParsedDID>()
-        every { anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(capture(parsed), any()) } returns mockk()
+    @Test
+    fun `should pass the key id to the did method resolver unchanged`() {
+        every { anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(any(), "key-1") } returns mockk()
 
-        DidPublicKeyResolver().resolve(uri, keyId)
+        DidPublicKeyResolver().resolve("$validDidWeb#key-1", "key-1")
 
-        return parsed.captured.didUrl
+        verify(exactly = 1) {
+            anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(
+                match { it.didUrl == "$validDidWeb#key-1" }, "key-1"
+            )
+        }
     }
 
     @Test
-    fun `should build did web url from did web issuer and bare kid`() {
-        assertEquals("did:web:example.com#ABC123", resolvedDidUrl("did:web:example.com", "ABC123"))
-    }
+    fun `should not append the key id to a bare did`() {
+        every { anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(any(), any()) } returns mockk()
 
-    @Test
-    fun `should keep an already complete did url when no kid is given`() {
-        assertEquals("did:web:example.com#ABC123", resolvedDidUrl("did:web:example.com#ABC123", null))
-    }
+        DidPublicKeyResolver().resolve(validDidWeb, "key-1")
 
-    @Test
-    fun `should keep the bare did when no kid is given`() {
-        assertEquals("did:web:example.com", resolvedDidUrl("did:web:example.com", null))
+        verify(exactly = 1) {
+            anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(
+                match { it.didUrl == validDidWeb }, "key-1"
+            )
+        }
     }
 }

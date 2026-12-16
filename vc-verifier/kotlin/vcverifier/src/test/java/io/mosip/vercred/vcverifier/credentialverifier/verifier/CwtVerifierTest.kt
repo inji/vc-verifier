@@ -5,13 +5,18 @@ import io.ipfs.multibase.Base16.bytesToHex
 import io.ipfs.multibase.Multibase
 import io.mockk.clearMocks
 import io.mockk.every
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.unmockkConstructor
 import io.mockk.verify
 import io.mosip.vercred.vcverifier.CredentialsVerifier
 import io.mosip.vercred.vcverifier.constants.CredentialFormat.CWT_VC
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
+import io.mosip.vercred.vcverifier.exception.UnknownException
+import io.mosip.vercred.vcverifier.keyResolver.PublicKeyResolverFactory
+import io.mosip.vercred.vcverifier.keyResolver.types.did.DidPublicKeyResolver
 import io.mosip.vercred.vcverifier.utils.Util.hexToBytes
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -27,10 +32,12 @@ import org.junit.jupiter.api.assertThrows
 import org.springframework.util.ResourceUtils
 import java.nio.file.Files
 import java.math.BigInteger
+import java.net.URI
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.PublicKey
 import java.security.Signature
 import java.time.Instant
 import java.util.Base64
@@ -419,6 +426,93 @@ class CwtVerifierTest {
         }
     }
 
+    @Test
+    fun `should address a did issuer with a bare kid as a did url fragment`() {
+        assertResolverInput("did:web:example.com", "ABC123", "did:web:example.com#ABC123")
+    }
+
+    @Test
+    fun `should not repeat the hash when the kid already starts with one`() {
+        assertResolverInput("did:web:example.com", "#key-1", "did:web:example.com#key-1")
+    }
+
+    @Test
+    fun `should use a full did url kid as the verification method`() {
+        assertResolverInput("did:web:example.com", "did:web:example.com#ABC123", "did:web:example.com#ABC123")
+    }
+
+    @Test
+    fun `should reject a kid that the did issuer does not control`() {
+        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val foreignKids = listOf(
+            "did:web:other.example",
+            "did:web:other.example#key-1",
+            "did:web:example.com.evil#key-1",
+            "https://other.example/key",
+        )
+
+        foreignKids.forEach { kid ->
+            val cwt = signEd25519Cwt("did:web:example.com", kidHeader(kid), CBORObject.NewMap(), keyPair.private)
+            assertThrows<SignatureVerificationException> { CwtVerifier().verify(cwt) }
+        }
+    }
+
+    @Test
+    fun `should ignore a url kid for an https issuer`() {
+        assertResolverInput(
+            "https://issuer.example.com",
+            "https://other.example/key",
+            "https://issuer.example.com/.well-known/jwks.json"
+        )
+    }
+
+    @Test
+    fun `should use the issuer did when the kid is missing or blank`() {
+        assertResolverInput("did:web:example.com", null, "did:web:example.com")
+        assertResolverInput("did:web:example.com", "  ", "did:web:example.com")
+    }
+
+    @Test
+    fun `should use the issuer jwks for an https issuer whatever the kid is`() {
+        val jwksUri = "https://issuer.example.com/.well-known/jwks.json"
+        assertResolverInput("https://issuer.example.com", "key-1", jwksUri)
+        assertResolverInput("https://issuer.example.com/", null, jwksUri)
+        assertResolverInput("https://issuer.example.com", "  ", jwksUri)
+    }
+
+    @Test
+    fun `should verify a did web issuer by picking the key that matches the bare kid`() {
+        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        mockDidWebDocument(
+            "example.com",
+            decoyMethod("did:web:example.com#key-0"),
+            decoyMethod("did:web:example.com#key-1"),
+            signerMethod("did:web:example.com#ABC123", keyPair.public),
+        )
+
+        assertTrue(CwtVerifier().verify(signEd25519Cwt("did:web:example.com", kidHeader("ABC123"), CBORObject.NewMap(), keyPair.private)))
+    }
+
+    @Test
+    fun `should reject a did web issuer when no verification method matches the kid`() {
+        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        mockDidWebDocument("example.com", decoyMethod("did:web:example.com#key-0"), decoyMethod("did:web:example.com#key-1"))
+
+        assertThrows<UnknownException> {
+            CwtVerifier().verify(signEd25519Cwt("did:web:example.com", kidHeader("ABC123"), CBORObject.NewMap(), keyPair.private))
+        }
+    }
+
+    @Test
+    fun `should reject a did web issuer whose document only lists the bare did as a key id`() {
+        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        mockDidWebDocument("example.com", signerMethod("did:web:example.com", keyPair.public))
+
+        assertThrows<UnknownException> {
+            CwtVerifier().verify(signEd25519Cwt("did:web:example.com", kidHeader("ABC123"), CBORObject.NewMap(), keyPair.private))
+        }
+    }
+
     private fun signEd25519Cwt(
         issuer: String,
         protected: CBORObject,
@@ -469,6 +563,45 @@ class CwtVerifierTest {
 
     }
 
+
+    private fun kidHeader(kid: String?) = CBORObject.NewMap().apply {
+        Add(1, -8)
+        kid?.let { Add(4, CBORObject.FromObject(it.toByteArray())) }
+    }
+
+    private fun ed25519PublicBytes(publicKey: PublicKey) =
+        SubjectPublicKeyInfo.getInstance(publicKey.encoded).publicKeyData.bytes
+
+    // The factory is stubbed to hand back the signer's own key, so only the URI and kid it was called with are under test.
+    private fun assertResolverInput(issuer: String, kid: String?, expectedUri: String) {
+        val keyPair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
+        val didKey = "did:key:" + Multibase.encode(
+            Multibase.Base.Base58BTC, byteArrayOf(0xed.toByte(), 0x01) + ed25519PublicBytes(keyPair.public)
+        )
+        val signerKey = DidPublicKeyResolver().resolve(didKey)
+        mockkConstructor(PublicKeyResolverFactory::class)
+        try {
+            every { anyConstructed<PublicKeyResolverFactory>().get(any(), any()) } returns signerKey
+
+            assertTrue(CwtVerifier().verify(signEd25519Cwt(issuer, kidHeader(kid), CBORObject.NewMap(), keyPair.private)))
+
+            verify(exactly = 1) { anyConstructed<PublicKeyResolverFactory>().get(URI(expectedUri), kid) }
+        } finally {
+            unmockkConstructor(PublicKeyResolverFactory::class)
+        }
+    }
+
+    private fun signerMethod(id: String, publicKey: PublicKey): String {
+        val x = Base64.getUrlEncoder().withoutPadding().encodeToString(ed25519PublicBytes(publicKey))
+        return """{"id":"$id","type":"Ed25519VerificationKey2020","publicKeyJwk":{"kty":"OKP","crv":"Ed25519","x":"$x"}}"""
+    }
+
+    private fun decoyMethod(id: String) =
+        """{"id":"$id","type":"Ed25519VerificationKey2020","publicKeyMultibase":"z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"}"""
+
+    private fun mockDidWebDocument(host: String, vararg methods: String) {
+        mockHttpResponse("https://$host/.well-known/did.json", """{"verificationMethod":[${methods.joinToString(",")}]}""")
+    }
 
     private fun readFixture(name: String) = readClasspathFile("cwt_vc/$name").replace("\\s".toRegex(), "")
 

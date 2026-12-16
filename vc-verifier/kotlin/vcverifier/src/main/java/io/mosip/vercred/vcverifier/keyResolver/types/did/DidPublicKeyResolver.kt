@@ -28,18 +28,10 @@ open class DidPublicKeyResolver : PublicKeyResolver {
     }
 
     final override fun resolve(uri: String, keyId: String?): PublicKey {
-        val parsedDID: ParsedDID = parseDidUrl(completeDidUrl(stripDidJwkPadding(uri), keyId))
+        val parsedDID: ParsedDID = parseDidUrl(stripDidJwkPadding(uri))
         val didPublicKeyResolver: DidPublicKeyResolver = resolver(parsedDID)
 
-        // keyId is already folded into parsedDID.didUrl, so downstream resolvers match on that alone.
-        return didPublicKeyResolver.extractPublicKey(parsedDID, null)
-    }
-
-    // A CWT carries the issuer DID in iss and only the bare key fragment in kid,
-    // so the key is addressed as "<did>#<kid>".
-    private fun completeDidUrl(didUrl: String, keyId: String?): String {
-        if (keyId.isNullOrBlank() || didUrl.contains('#')) return didUrl
-        return "$didUrl#$keyId"
+        return didPublicKeyResolver.extractPublicKey(parsedDID, keyId)
     }
 
     private fun resolver(parsedDID: ParsedDID): DidPublicKeyResolver {
