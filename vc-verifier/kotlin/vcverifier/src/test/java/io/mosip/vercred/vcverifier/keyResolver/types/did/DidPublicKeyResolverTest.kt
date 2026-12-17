@@ -75,7 +75,7 @@ class DidPublicKeyResolverTest {
 
     @Test
     fun `should call Did web resolver when the input did is of method type web`() {
-         val validDid = "$validDidWeb#key-1"
+        val validDid = "$validDidWeb#key-1"
         val didPublicKeyResolver = DidPublicKeyResolver()
         every {
             anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(
@@ -128,4 +128,29 @@ class DidPublicKeyResolverTest {
         assertArrayEquals(unpaddedKey.encoded, paddedKeyWithFragment.encoded)
     }
 
+    @Test
+    fun `should pass the key id to the did method resolver unchanged`() {
+        every { anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(any(), "key-1") } returns mockk()
+
+        DidPublicKeyResolver().resolve("$validDidWeb#key-1", "key-1")
+
+        verify(exactly = 1) {
+            anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(
+                match { it.didUrl == "$validDidWeb#key-1" }, "key-1"
+            )
+        }
+    }
+
+    @Test
+    fun `should not append the key id to a bare did`() {
+        every { anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(any(), any()) } returns mockk()
+
+        DidPublicKeyResolver().resolve(validDidWeb, "key-1")
+
+        verify(exactly = 1) {
+            anyConstructed<DidWebPublicKeyResolver>().extractPublicKey(
+                match { it.didUrl == validDidWeb }, "key-1"
+            )
+        }
+    }
 }

@@ -12,6 +12,7 @@ import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.CredentialVerificationSummary
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.LikelyTamperedException
+import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import java.util.logging.Logger
 
@@ -91,6 +92,9 @@ class CredentialsVerifier {
             // Must not fall into the generic catch, which would reuse the validation code
             // (e.g. an expired + tampered mDL would otherwise report ERR_VC_EXPIRED).
             VerificationResult(false, e.errorMessage, e.errorCode)
+        } catch (e: SignatureVerificationException) {
+            // An expired credential with a bad signature must not report ERR_VC_EXPIRED
+            VerificationResult(false, "$EXCEPTION_DURING_VERIFICATION${e.message}", ERROR_CODE_VERIFICATION_FAILED)
         } catch (e: Exception) {
             // mso_mdoc: an expired mDL that fails verification must not report ERR_VC_EXPIRED.
             logger.warning("Credential verification failed")
