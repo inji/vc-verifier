@@ -445,7 +445,7 @@ fun verify(
     credential: String,
     credentialFormat: CredentialFormat,
     validateKeyBindingJwt: Boolean = false,
-    mdocStrictProfile: Boolean = true
+    mdocStrictProfile: Boolean = false
 ): VerificationResult
 ```
 
@@ -460,7 +460,7 @@ fun verify(
       `CWT_VC`,
       `JWT_VC_JSON`
     * `mdocStrictProfile`: `mso_mdoc` only. `false` skips the mDL DS certificate KeyUsage/EKU check
-      and the mDL element type checks; every other check still runs. Defaults to `true`
+      and the mDL element type checks; every other check still runs. Defaults to `false`
 * **Returns:** `VerificationResult` with:
     * `verificationStatus`: `true` if valid; otherwise `false`
     * `verificationMessage`: details of validation/syntax errors
@@ -1045,6 +1045,7 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 | nonce in KB JWT payload   | ERR_INVALID_NONCE                  |
 | iat in KB JWT payload     | ERR_INVALID_KB_JWT_IAT             |
 | sd_hash in KB JWT payload | ERR_INVALID_SD_HASH                |
+| x5c certificate validity  | ERR_INVALID_X5C_CERT_VALIDITY      |
 
 **cwt_vc Format VC Error Codes**
 

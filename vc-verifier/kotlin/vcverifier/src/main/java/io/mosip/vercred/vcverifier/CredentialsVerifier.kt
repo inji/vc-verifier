@@ -45,14 +45,14 @@ class CredentialsVerifier {
     /**
      * @param mdocStrictProfile when [credentialFormat] is mso_mdoc, relaxes only the mDL DS
      * KeyUsage/EKU check and the mDL element type checks when false; all other mDL checks always run.
-     * Defaults to true. Temporary, for issuers whose mDLs don't yet meet these requirements.
+     * Defaults to false. Temporary, for issuers whose mDLs don't yet meet these requirements.
      */
     @JvmOverloads
     fun verify(
         credential: String,
         credentialFormat: CredentialFormat,
         validateKeyBindingJwt: Boolean = false,
-        mdocStrictProfile: Boolean = true,
+        mdocStrictProfile: Boolean = false,
     ): VerificationResult {
         val credentialVerifier = credentialVerifierFactory.get(
             credentialFormat,
@@ -128,7 +128,7 @@ class CredentialsVerifier {
         credentialFormat: CredentialFormat,
         statusPurposeList: List<String> = emptyList(),
         validateKeyBindingJwt: Boolean = false,
-        mdocStrictProfile: Boolean = true,
+        mdocStrictProfile: Boolean = false,
     ): CredentialVerificationSummary {
         val verificationResult = verify(
             credential,
