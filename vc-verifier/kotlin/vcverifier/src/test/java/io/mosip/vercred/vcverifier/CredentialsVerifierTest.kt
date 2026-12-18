@@ -479,6 +479,25 @@ class CredentialsVerifierTest {
     }
 
     @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `should verify the static Photo ID samples through the public API`() {
+        listOf(true, false).forEach { strict ->
+            listOf("photoid-valid", "photoid-shape-b", "photoid-shape-c").forEach { sample ->
+                val result = CredentialsVerifier().verify(
+                    readClasspathFile("mso_mdoc/$sample.b64url").trim(), MSO_MDOC, mdocStrictProfile = strict
+                )
+                assertTrue(result.verificationStatus, "$sample, strict=$strict")
+                assertEquals("", result.verificationErrorCode, "$sample, strict=$strict")
+            }
+            val expired = CredentialsVerifier().verify(
+                readClasspathFile("mso_mdoc/photoid-expired.b64url").trim(), MSO_MDOC, mdocStrictProfile = strict
+            )
+            assertTrue(expired.verificationStatus, "photoid-expired, strict=$strict")
+            assertEquals(ERROR_CODE_VC_EXPIRED, expired.verificationErrorCode, "photoid-expired, strict=$strict")
+        }
+    }
+
+    @Test
     @Timeout(value = 10, unit = TimeUnit.SECONDS)
     fun `should return true for valid sd-jwt with sha 384 algo credential validation success `() {
         val vc = readClasspathFile("sd-jwt_vc/sdJwtSha384Alg.txt")

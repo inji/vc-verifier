@@ -1,11 +1,11 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
 /**
- * Options for mso_mdoc / mDL verification.
+ * Options for mso_mdoc verification.
  *
- * [strictMdlProfile] (default false): false relaxes only the mDL DS KeyUsage/EKU check and the mDL
- * element type checks; all other mDL checks always run. Temporary, for issuers whose mDLs don't yet
- * meet these requirements.
+ * [strictMdlProfile] (default false): false relaxes the docType-specific DS certificate profile
+ * and element type checks for mDL and Photo ID; their mandatory-element and cross-check rules
+ * always run. Temporary, until IACA and CRL support in Certify is fixed.
  *
  * [currentTimeMillis] supplies "now" for every mdoc time check (DS certificate validity,
  * validFrom / signed not in the future, validUntil expiry). Injectable so tests can pin the clock.
