@@ -5,6 +5,9 @@ import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl.MDL_DOCTYPE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl.MdlValidator
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl.MdlVerifier
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.photoId.PHOTO_ID_DOCTYPE
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.photoId.PhotoIdValidator
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.photoId.PhotoIdVerifier
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import java.security.cert.X509Certificate
 
@@ -35,9 +38,15 @@ internal interface MdocDocTypeVerifier {
  */
 internal object MdocDocTypes {
     private val validators: kotlin.collections.Map<String, MdocDocTypeValidator> =
-        mapOf(MDL_DOCTYPE to MdlValidator)
+        mapOf(
+            MDL_DOCTYPE to MdlValidator,
+            PHOTO_ID_DOCTYPE to PhotoIdValidator,
+        )
     private val verifiers: kotlin.collections.Map<String, MdocDocTypeVerifier> =
-        mapOf(MDL_DOCTYPE to MdlVerifier)
+        mapOf(
+            MDL_DOCTYPE to MdlVerifier,
+            PHOTO_ID_DOCTYPE to PhotoIdVerifier,
+        )
 
     fun validatorFor(mso: Map): MdocDocTypeValidator? = docTypeOf(mso)?.let { validators[it] }
 
