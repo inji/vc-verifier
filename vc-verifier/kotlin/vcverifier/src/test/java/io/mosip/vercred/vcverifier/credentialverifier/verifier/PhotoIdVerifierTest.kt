@@ -24,6 +24,7 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssue
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator
+import io.mosip.vercred.vcverifier.testHelpers.photoIdMandatoryRecords
 import io.mosip.vercred.vcverifier.utils.BuildConfig
 import org.bouncycastle.asn1.x509.KeyUsage
 import org.junit.jupiter.api.AfterEach
@@ -59,67 +60,6 @@ class PhotoIdVerifierTest {
     private fun assertVerifyFails(code: String, verifier: MsoMdocVerifier, credential: String) {
         val exception = assertThrows(ValidationException::class.java) { verifier.verify(credential) }
         assertEquals(code, exception.errorCode)
-    }
-
-    @Test
-    fun printResourceFixtures() {
-        val cert = factory.generateCertificate(ekuCritical = true)
-        val now = Instant.parse("2026-11-16T00:00:00Z")
-        val validFrom = now
-        val validUntil = Instant.parse("2031-11-17T00:00:00Z")
-        val records = photoIdMandatoryRecords(validFrom)
-        val validA = factory.create(
-            shape = MdlEdgeCaseTestDataGenerator.Shape.LATEST,
-            now = now,
-            validFrom = validFrom,
-            validUntil = validUntil,
-            topLevelDocType = PHOTO_ID_DOCTYPE,
-            msoDocType = PHOTO_ID_DOCTYPE,
-            records = emptyList(),
-            extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to records),
-            certificate = cert,
-        )
-        val validB = factory.create(
-            shape = MdlEdgeCaseTestDataGenerator.Shape.ISSUER_SIGNED,
-            now = now,
-            validFrom = validFrom,
-            validUntil = validUntil,
-            topLevelDocType = PHOTO_ID_DOCTYPE,
-            msoDocType = PHOTO_ID_DOCTYPE,
-            records = emptyList(),
-            extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to records),
-            certificate = cert,
-        )
-        val validC = factory.create(
-            shape = MdlEdgeCaseTestDataGenerator.Shape.DOCUMENTS,
-            now = now,
-            validFrom = validFrom,
-            validUntil = validUntil,
-            topLevelDocType = PHOTO_ID_DOCTYPE,
-            msoDocType = PHOTO_ID_DOCTYPE,
-            records = emptyList(),
-            extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to records),
-            certificate = cert,
-        )
-        val expValidFrom = Instant.parse("2024-11-16T00:00:00Z")
-        val expValidUntil = Instant.parse("2026-11-15T00:00:00Z")
-        val expRecords = photoIdMandatoryRecords(expValidFrom)
-        val expired = factory.create(
-            shape = MdlEdgeCaseTestDataGenerator.Shape.LATEST,
-            now = expValidFrom,
-            signed = expValidFrom,
-            validFrom = expValidFrom,
-            validUntil = expValidUntil,
-            topLevelDocType = PHOTO_ID_DOCTYPE,
-            msoDocType = PHOTO_ID_DOCTYPE,
-            records = emptyList(),
-            extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to expRecords),
-            certificate = cert,
-        )
-        File("src/test/resources/mso_mdoc/photoid-valid.b64url").writeText(validA)
-        File("src/test/resources/mso_mdoc/photoid-shape-b.b64url").writeText(validB)
-        File("src/test/resources/mso_mdoc/photoid-shape-c.b64url").writeText(validC)
-        File("src/test/resources/mso_mdoc/photoid-expired.b64url").writeText(expired)
     }
 
     @Nested
@@ -314,22 +254,6 @@ class PhotoIdVerifierTest {
             }
             assertEquals(ERROR_CODE_INVALID_DS_CERT_SUBJECT, exception.errorCode)
         }
-    }
-
-    private fun photoIdMandatoryRecords(validFrom: Instant = Instant.now()): List<Pair<String, DataItem>> {
-        val issueDate = validFrom.atZone(java.time.ZoneOffset.UTC).toLocalDate()
-        val expiryDate = issueDate.plusYears(5)
-        return listOf(
-            "family_name" to UnicodeString("Doe"),
-            "given_name" to UnicodeString("Jane"),
-            "birth_date" to factory.fullDate("1990-01-01"),
-            "portrait" to ByteString(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())),
-            "issue_date" to factory.fullDate(issueDate.toString()),
-            "expiry_date" to factory.fullDate(expiryDate.toString()),
-            "issuing_authority" to UnicodeString("Test Authority"),
-            "issuing_country" to UnicodeString("IN"),
-            "age_over_18" to SimpleValue(SimpleValueType.TRUE),
-        )
     }
 
     private fun createPhotoIdCredential(

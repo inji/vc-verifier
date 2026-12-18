@@ -138,7 +138,8 @@ internal object PhotoIdVerifier : MsoMdocDocTypeVerifier {
         if (rdns.isEmpty()) {
             return null
         }
-        return (rdns[0].first?.value as? ASN1String)?.string
+        val attribute = rdns[0].typesAndValues.firstOrNull { it.type == oid }
+        return (attribute?.value as? ASN1String)?.string
             ?: throw ValidationException(
                 ERROR_MESSAGE_INVALID_DS_CERT_SUBJECT,
                 ERROR_CODE_INVALID_DS_CERT_SUBJECT
