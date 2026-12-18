@@ -11,6 +11,20 @@ Each `photoid-*.b64url` file holds one base64url string (no padding). All data i
 | `photoid-shape-c.b64url` | Shape C `{documents: [ … ]}`, same content | Passes |
 | `photoid-expired.b64url` | `signed` = `validFrom` 2024-11-16, `validUntil` 2026-11-15, `issue_date` 2024-11-16 | `true` + `ERR_VC_EXPIRED` |
 
+### Regenerate the Photo ID samples
+
+`PhotoIdFixtureGenerator` rewrites the four `photoid-*.b64url` files. It is skipped unless the
+`GENERATE_PHOTO_ID_FIXTURES` environment variable is `true`, so normal test runs never modify these
+tracked files. Run it from `vc-verifier/kotlin`:
+
+```powershell
+$env:GENERATE_PHOTO_ID_FIXTURES = "true"
+./gradlew :vcverifier:testDebugUnitTest --tests "*PhotoIdFixtureGenerator*"
+```
+
+Afterwards, run `PhotoIdVerifierTest` (the `StaticResourceFixtures` tests) to check the regenerated
+files, and unset the variable (`Remove-Item Env:GENERATE_PHOTO_ID_FIXTURES`).
+
 ## Static mDL samples (passing cases)
 
 Each `mdl-*.b64url` file holds one base64url string (no padding). All data is fictional.
