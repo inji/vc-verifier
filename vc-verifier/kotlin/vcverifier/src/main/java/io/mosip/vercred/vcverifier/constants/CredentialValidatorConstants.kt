@@ -166,6 +166,12 @@ object CredentialValidatorConstants {
     const val ERROR_MESSAGE_INVALID_MDL_AGE =
         "age_over_NN / age_in_years is inconsistent with birth_date"
 
+    const val ERROR_CODE_INVALID_PHOTO_ID_ELEMENT = "${ERROR_CODE_INVALID}PHOTO_ID_ELEMENT"
+    const val ERROR_MESSAGE_INVALID_PHOTO_ID_ELEMENT_TYPE =
+        "photoId data element has an invalid type"
+    const val ERROR_MESSAGE_MISSING_PHOTO_ID_MANDATORY_ELEMENT =
+        "Mandatory photoId data element is missing"
+
     const val ERROR_CODE_INVALID_DOC_TYPE = "${ERROR_CODE_INVALID}DOC_TYPE"
     const val ERROR_MESSAGE_MISSING_DOC_TYPE = "docType is missing from the credential"
     const val ERROR_MESSAGE_DOC_TYPE_MISMATCH = "docType does not match the docType in the MSO"

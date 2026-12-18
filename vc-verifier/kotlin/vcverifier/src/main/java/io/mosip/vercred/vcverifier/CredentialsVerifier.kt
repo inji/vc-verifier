@@ -43,9 +43,10 @@ class CredentialsVerifier {
     }
 
     /**
-     * @param mdocStrictProfile when [credentialFormat] is mso_mdoc, relaxes only the mDL DS
-     * KeyUsage/EKU check and the mDL element type checks when false; all other mDL checks always run.
-     * Defaults to false. Temporary, for issuers whose mDLs don't yet meet these requirements.
+     * @param mdocStrictProfile when [credentialFormat] is mso_mdoc, relaxes the docType-specific DS
+     * certificate profile and element type checks for mDL and Photo ID when false; their
+     * mandatory-element and cross-check rules always run. Defaults to false until IACA and CRL
+     * support in Certify is fixed.
      */
     @JvmOverloads
     fun verify(
