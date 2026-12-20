@@ -66,7 +66,7 @@ Each format has a matching validator (`credentialverifier/validator/`) and verif
 
 **`SignatureFactory`** (`signature/SignatureFactory.kt`) — maps JWS algorithm strings to verifier implementations (PS256, RS256, EdDSA, ES256K, ES256). COSE signatures for `mso_mdoc` and `cwt_vc` use `CoseSignatureVerifierImpl` directly, not through this factory.
 
-**`PresentationVerifier`** (`PresentationVerifier.kt`) — handles Verifiable Presentations (VP). Verifies the VP proof using the same LDP machinery, then performs holder binding checks for `did:key` and `did:jwk` holder DIDs. VCs inside the VP are verified as `LDP_VC` only.
+**`PresentationVerifier`** (`PresentationVerifier.kt`) — handles Verifiable Presentations (VP). Verifies the VP proof using the same LDP machinery, then performs holder binding checks for `did:key` and `did:jwk` holder DIDs. VCs inside the VP are verified as `LDP_VC` only. `verifyMsoMdocPresentation` separately verifies an `mso_mdoc` OpenID4VP 1.0 `DeviceResponse` (issuer proof via the credential path on the as-received `issuerSigned`, holder proof via `deviceSignature` over the OpenID4VP SessionTranscript); see `credentialverifier/types/msomdoc/presentation/` and `doc/mso-mdoc-presentation-verification-support.md`.
 
 ### Public API Entry Points
 
@@ -74,6 +74,7 @@ Each format has a matching validator (`credentialverifier/validator/`) and verif
 - `CredentialsVerifier.verifyAndGetCredentialStatus(credential, format, statusPurposeList)` → `CredentialVerificationSummary`
 - `PresentationVerifier.verify(presentation)` → `PresentationVerificationResult` (V1, uses `VPVerificationStatus` enum)
 - `PresentationVerifier.verifyV2(presentation)` → `PresentationVerificationResultV2` (V2, returns structured `VerificationResult`)
+- `PresentationVerifier.verifyMsoMdocPresentation(deviceResponse, clientId, nonce, jwkThumbprint, responseUri)` → `MsoMdocPresentationVerificationResult` (per-document issuer/holder proof + claims)
 - V2 variants of VP methods also expose per-VC `VerificationResult` instead of the enum-based `VerificationStatus`
 
 ### Test Infrastructure

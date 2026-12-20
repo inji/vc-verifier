@@ -51,9 +51,12 @@ data model and proof structure.
 
 ### 2.2 Verifiable Presentation (VP) Format
 
-Currently, only Verifiable Presentations containing `ldp_vc` credentials are supported.
+Supported presentations:
 
-* The verifier processes both the VP proof and each embedded VC.
+* `ldp_vc`: JSON-LD Verifiable Presentations. The verifier processes both the VP proof and each embedded VC.
+* `mso_mdoc`: an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0, verified with
+  `PresentationVerifier.verifyMsoMdocPresentation` (issuer proof and `deviceSignature` holder proof for every
+  document). See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md).
 * Support for presentations containing other VC formats (e.g., `vc+sd-jwt`,`cwt_vc` ) is planned for future
   versions.
 
@@ -855,7 +858,7 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | Format                    | Validation | Signature Verification | Status Check | VP Support |
 |---------------------------|------------|------------------------|--------------|------------|
 | `ldp_vc`                  | ✔️         | ✔️                     | ✔️           | ✔️         |
-| `mso_mdoc`                | ✔️         | ✔️                     | ❌            | ❌          |
+| `mso_mdoc`                | ✔️         | ✔️                     | ❌            | ✔️ (OpenID4VP DeviceResponse) |
 | `vc+sd-jwt` / `dc+sd-jwt` | ✔️         | ✔️                     | ❌            | ❌          |
 | `cwt_vc`                  | ✔️         | ✔️                     | ❌            | ❌          |
 | `jwt_vc_json`             | ✔️         | ✔️                     | ❌            | ❌          |
@@ -870,6 +873,7 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | `verifyCredentials(...)` (Deprecated)                    | ❌          | ✔️                     | ❌            |
 | `PresentationVerifier.verify(presentation)`              | ✔️         | ✔️                     | ❌            |
 | `PresentationVerifier.verifyAndGetCredentialStatus(...)` | ✔️         | ✔️                     | ✔️           |
+| `PresentationVerifier.verifyMsoMdocPresentation(...)`    | ✔️         | ✔️ (issuer + holder)   | ❌            |
 
 ## Public Key Extraction
 

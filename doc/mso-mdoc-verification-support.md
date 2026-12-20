@@ -70,5 +70,6 @@ is temporary, until Inji Certify issues conformant mDLs.
 
 - IACA trust chain and CRL: the DS certificate is not validated against a trusted root
 - ES384, ES512, EdDSA
-- Device authentication (holder binding) for presentations
+- Device authentication (holder binding): done for presentations, see
+  [mso-mdoc-presentation-verification-support.md](mso-mdoc-presentation-verification-support.md)
 - Field rules for docTypes other than mDL
