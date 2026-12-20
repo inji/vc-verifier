@@ -1,6 +1,5 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
-import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
@@ -16,9 +15,9 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_DIGEST_ID
 import io.mosip.vercred.vcverifier.exception.ValidationException
+import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.Util
-import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.security.cert.X509Certificate
 import java.util.logging.Logger
@@ -78,7 +77,7 @@ private fun decodeIssuerSignedItem(namespace: String, index: Int, item: DataItem
         )
     }
     val decodedMap = try {
-        CborDecoder(ByteArrayInputStream(item.bytes)).decode().firstOrNull() as? Map
+        BoundedCborDecoder.decode(item.bytes).firstOrNull() as? Map
     } catch (exception: Exception) {
         logger.severe("Unable to decode item $index in namespace '$namespace': ${exception.message}")
         null
@@ -125,11 +124,11 @@ fun IssuerAuth.extractMso(): Map {
     }
 
     // Only the ISO form is accepted: #6.24(bstr .cbor MobileSecurityObject).
-    val payload = CborDecoder.decode((this[2] as ByteString).bytes)[0]
+    val payload = BoundedCborDecoder.decode((this[2] as ByteString).bytes)[0]
     if (payload !is ByteString || payload.tag?.value != TAG_ENCODED_CBOR) {
         throw RuntimeException("Invalid Issuer Auth")
     }
-    return CborDecoder.decode(payload.bytes)[0] as? Map
+    return BoundedCborDecoder.decode(payload.bytes)[0] as? Map
         ?: throw RuntimeException("Invalid Issuer Auth")
 }
 

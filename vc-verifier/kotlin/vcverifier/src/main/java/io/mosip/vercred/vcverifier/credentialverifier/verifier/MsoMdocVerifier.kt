@@ -1,6 +1,5 @@
 package io.mosip.vercred.vcverifier.credentialverifier.verifier
 
-import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
@@ -58,11 +57,11 @@ import io.mosip.vercred.vcverifier.exception.UnknownException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.SignatureVerifier
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
+import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
 import org.bouncycastle.asn1.nist.NISTNamedCurves
-import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
@@ -143,7 +142,7 @@ internal class MsoMdocVerifier(
             throw ValidationException(ERROR_MESSAGE_MISSING_ALG, ERROR_CODE_MISSING_ALG)
         }
         val protectedHeader = try {
-            CborDecoder(ByteArrayInputStream(protectedHeaderItem.bytes)).decode()[0] as? Map
+            BoundedCborDecoder.decode(protectedHeaderItem.bytes)[0] as? Map
         } catch (exception: Exception) {
             null
         } ?: throw ValidationException(ERROR_MESSAGE_MALFORMED_PROTECTED_HEADER, ERROR_CODE_INVALID_PROTECTED_HEADER)
@@ -376,7 +375,7 @@ internal class MsoMdocVerifier(
         parsedItem: ByteString,
     ) {
         val decodedRaw = try {
-            CborDecoder(ByteArrayInputStream(rawItemBytes)).decode().singleOrNull()
+            BoundedCborDecoder.decode(rawItemBytes).singleOrNull()
         } catch (exception: Exception) {
             null
         }

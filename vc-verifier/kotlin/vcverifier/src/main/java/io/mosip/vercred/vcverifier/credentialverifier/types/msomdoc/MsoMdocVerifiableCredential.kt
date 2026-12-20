@@ -1,6 +1,5 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
-import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
@@ -29,10 +28,10 @@ import io.mosip.vercred.vcverifier.exception.StatusCheckErrorCode
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
+import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import org.bouncycastle.asn1.x509.Extension
-import java.io.ByteArrayInputStream
 import java.math.BigInteger
 import java.util.logging.Logger
 
@@ -236,7 +235,7 @@ class MsoMdocVerifiableCredential(
 
         val cbors: List<DataItem>
         try {
-            cbors = CborDecoder(ByteArrayInputStream(decodedData)).decode()
+            cbors = BoundedCborDecoder.decode(decodedData)
         } catch (exception: Exception) {
             logger.severe("Error occurred while CBOR decoding the credential " + exception.message)
             throw RuntimeException("Error on decoding CBOR encoded data " + exception.message)
@@ -314,7 +313,7 @@ class MsoMdocVerifiableCredential(
     /** ISO 18013-5 §9.1.2.4: the payload is #6.24(bstr .cbor MobileSecurityObject) for every shape. */
     private fun validateMsoPayload(issuerAuth: Array) {
         try {
-            val payload = CborDecoder.decode((issuerAuth[2] as ByteString).bytes)[0]
+            val payload = BoundedCborDecoder.decode((issuerAuth[2] as ByteString).bytes)[0]
             if (payload.majorType != MajorType.BYTE_STRING || payload.tag != Tag(TAG_ENCODED_CBOR)) {
                 throw ValidationException(ERROR_MESSAGE_MSO_NOT_TAGGED, ERROR_CODE_INVALID_MSO)
             }
