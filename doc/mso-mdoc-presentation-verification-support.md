@@ -7,14 +7,14 @@ Checks on the credential itself are in [mso-mdoc-verification-support.md](mso-md
 ## API
 
 ```kotlin
-PresentationVerifier().verifyMsoMdocPresentation(
+val result: MsoMdocPresentationVerificationResult = PresentationVerifier().verifyMsoMdocPresentation(
     deviceResponse = vpTokenEntry,                         // base64url CBOR DeviceResponse
     clientId = "x509_san_dns:verifier.example.com",       // as sent, including the prefix
     nonce = requestNonce,
     jwkThumbprint = encryptionKeyThumbprint,               // RFC 7638 SHA-256; null if not encrypted
     responseUri = "https://verifier.example.com/response", // or redirect_uri for redirect modes
     mdocStrictProfile = false,                             // same meaning as for credentials
-): MsoMdocPresentationVerificationResult
+)
 ```
 
 Pass the values **from the verifier's own request**, never values read from the wallet's response.
