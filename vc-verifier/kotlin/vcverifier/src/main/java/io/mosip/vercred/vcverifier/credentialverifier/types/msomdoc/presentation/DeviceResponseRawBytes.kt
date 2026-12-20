@@ -20,7 +20,8 @@ internal class RawDocument(
 )
 
 /**
- * Captures [RawDocument] for every element of `DeviceResponse.documents`, in order.
+ * Captures [RawDocument] for every element of `DeviceResponse.documents`, in order. A document that
+ * is not a map keeps its slot with nothing captured, so it fails on its own.
  * Indefinite-length encoding is rejected by [CborByteScanner].
  */
 internal object DeviceResponseRawBytes {
@@ -50,12 +51,12 @@ internal object DeviceResponseRawBytes {
         var docType: ByteArray? = null
         var issuerSigned: ByteArray? = null
         var deviceNameSpaces: ByteArray? = null
-        forEachTextKey(scanner) { key ->
+        forEachTextKeyIfMap(scanner) { key ->
             when (key) {
                 DOCUMENT_DOC_TYPE -> { docType = scanner.takeItemBytes(); true }
                 DOCUMENT_ISSUER_SIGNED -> { issuerSigned = scanner.takeItemBytes(); true }
                 DOCUMENT_DEVICE_SIGNED -> {
-                    forEachTextKey(scanner) { deviceSignedKey ->
+                    forEachTextKeyIfMap(scanner) { deviceSignedKey ->
                         if (deviceSignedKey == DEVICE_SIGNED_NAME_SPACES) {
                             deviceNameSpaces = scanner.takeItemBytes()
                             true
@@ -67,6 +68,11 @@ internal object DeviceResponseRawBytes {
             }
         }
         return RawDocument(docType, issuerSigned, deviceNameSpaces)
+    }
+
+    /** [forEachTextKey] for a map; any other item is skipped. */
+    private fun forEachTextKeyIfMap(scanner: CborByteScanner, onKey: (String) -> Boolean) {
+        if (scanner.peekMajor() == MAJOR_MAP) forEachTextKey(scanner, onKey) else scanner.skipItem()
     }
 
     /**
@@ -90,4 +96,5 @@ internal object DeviceResponseRawBytes {
     }
 
     private const val MAJOR_TEXT_STRING = 3
+    private const val MAJOR_MAP = 5
 }

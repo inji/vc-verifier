@@ -4,10 +4,12 @@ import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.CborException
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder.MAX_NESTING_DEPTH
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import co.nstant.`in`.cbor.model.Array as CborArray
 
 internal class BoundedCborDecoderTest {
 
@@ -65,6 +67,16 @@ internal class BoundedCborDecoderTest {
         assertThrows(CborException::class.java) {
             BoundedCborDecoder.decode(ByteArray(200_000) { initialByte.toByte() })
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["f4", "f5", "f6", "f7"])
+    fun `a tagged simple value keeps its tag without changing later ones`(simpleValue: String) {
+        val tagged = BoundedCborDecoder.decode(hex("81c0$simpleValue")).single() as CborArray
+
+        assertEquals(0L, tagged.dataItems.single().tag.value)
+        assertFalse(BoundedCborDecoder.decode(hex(simpleValue)).single().hasTag())
+        assertFalse(CborDecoder.decode(hex(simpleValue)).single().hasTag())
     }
 
     @Test

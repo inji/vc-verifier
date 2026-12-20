@@ -1,6 +1,7 @@
 package io.mosip.vercred.vcverifier
 
 import co.nstant.`in`.cbor.model.UnicodeString
+import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_DEVICE_RESPONSE_STATUS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_KEY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
@@ -262,6 +263,35 @@ internal class PresentationVerifierMsoMdocTest {
         assertFalse(secondBad.documentResults[1].verificationResult.verificationStatus)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("malformedDocuments")
+    fun `malformed document keeps its slot and the results of the other documents`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        malformedDocument: ByteArray,
+    ) {
+        val result = verify(appendDocument(generator.deviceResponse(listOf(document())), malformedDocument))
+
+        assertFalse(result.verificationResult.verificationStatus)
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
+        assertEquals(2, result.documentResults.size)
+        assertTrue(result.documentResults[0].verificationResult.verificationStatus)
+        assertEquals(
+            ERROR_CODE_INVALID_DEVICE_RESPONSE,
+            result.documentResults[1].verificationResult.verificationErrorCode
+        )
+    }
+
+    @Test
+    fun `tagged null in one response does not affect the next presentation`() {
+        val taggedNull = Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0xc0.toByte(), 0xf6.toByte()))
+        val response = generator.deviceResponse(listOf(document()))
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, verify(taggedNull).verificationResult.verificationErrorCode)
+        val result = verify(response).verificationResult
+
+        assertTrue(result.verificationStatus, result.verificationMessage)
+    }
+
     @Test
     fun `Document docType that differs from the MSO docType fails`() {
         val response = generator.deviceResponse(
@@ -300,6 +330,17 @@ internal class PresentationVerifierMsoMdocTest {
         assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
     }
 
+    /** Adds a raw item to the one-element `documents` array, which is followed by only `"status": 0`. */
+    private fun appendDocument(deviceResponse: String, document: ByteArray): String {
+        val bytes = Base64.getUrlDecoder().decode(deviceResponse)
+        val documentsHeader = String(bytes, Charsets.ISO_8859_1).indexOf("documents") + "documents".length
+        bytes[documentsHeader] = 0x82.toByte()
+        val statusStart = bytes.size - ("status".length + 2)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(
+            bytes.copyOfRange(0, statusStart) + document + bytes.copyOfRange(statusStart, bytes.size)
+        )
+    }
+
     private fun deviceSignedAgeOver18() = CborMap().apply {
         put(UnicodeString(MDL_NAMESPACE), CborMap().apply {
             put(UnicodeString("age_over_18"), co.nstant.`in`.cbor.model.SimpleValue.TRUE)
@@ -318,6 +359,19 @@ internal class PresentationVerifierMsoMdocTest {
 
         @JvmStatic
         fun invalidDeviceAuthModes() = listOf(DeviceAuthMode.BOTH, DeviceAuthMode.NONE)
+
+        @JvmStatic
+        fun malformedDocuments() = listOf(
+            Arguments.of("document is not a map", byteArrayOf(0)),
+            Arguments.of(
+                "deviceSigned is not a map",
+                MdocDeviceResponseTestDataGenerator.encode(CborMap().apply {
+                    put(UnicodeString("docType"), UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE))
+                    put(UnicodeString("issuerSigned"), CborMap())
+                    put(UnicodeString("deviceSigned"), UnsignedInteger(0))
+                })
+            ),
+        )
 
         @JvmStatic
         fun malformedDeviceResponses(): List<String> {

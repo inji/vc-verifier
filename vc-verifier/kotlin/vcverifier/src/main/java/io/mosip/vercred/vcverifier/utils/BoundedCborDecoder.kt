@@ -3,6 +3,7 @@ package io.mosip.vercred.vcverifier.utils
 import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.CborException
 import co.nstant.`in`.cbor.model.DataItem
+import co.nstant.`in`.cbor.model.SimpleValue
 import java.io.ByteArrayInputStream
 
 /**
@@ -26,7 +27,20 @@ internal object BoundedCborDecoder {
     @Throws(CborException::class)
     fun decode(bytes: ByteArray): List<DataItem> {
         requireSafeStructure(bytes)
-        return CborDecoder(ByteArrayInputStream(bytes)).decode()
+        return IsolatingDecoder(bytes).decode()
+    }
+
+    /**
+     * cbor-java returns the shared [SimpleValue] constants and sets a decoded tag on them, so a tagged
+     * null would change every later null in the process. Copies are tagged instead.
+     */
+    private class IsolatingDecoder(bytes: ByteArray) : CborDecoder(ByteArrayInputStream(bytes)) {
+        override fun decodeNext(): DataItem? {
+            val item = super.decodeNext()
+            val isShared = item === SimpleValue.NULL || item === SimpleValue.UNDEFINED ||
+                item === SimpleValue.TRUE || item === SimpleValue.FALSE
+            return if (isShared) SimpleValue((item as SimpleValue).simpleValueType) else item
+        }
     }
 
     private fun requireSafeStructure(bytes: ByteArray) {

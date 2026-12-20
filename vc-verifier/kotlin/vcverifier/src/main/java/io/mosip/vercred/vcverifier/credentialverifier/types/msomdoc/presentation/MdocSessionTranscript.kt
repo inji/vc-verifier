@@ -3,6 +3,7 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentatio
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.SimpleValue
+import co.nstant.`in`.cbor.model.SimpleValueType
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.TAG_ENCODED_CBOR
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
@@ -69,20 +70,23 @@ internal object MdocSessionTranscript {
         val handoverInfo = Array().apply {
             add(UnicodeString(input.clientId))
             add(UnicodeString(input.nonce))
-            add(input.jwkThumbprint?.let { ByteString(it) } ?: SimpleValue.NULL)
+            add(input.jwkThumbprint?.let { ByteString(it) } ?: cborNull())
             add(UnicodeString(input.responseUri))
         }
         return MessageDigest.getInstance("SHA-256").digest(CborDataItemUtils.toByteArray(handoverInfo))
     }
 
     fun build(input: OpenID4VPHandoverInput): Array = Array().apply {
-        add(SimpleValue.NULL) // DeviceEngagementBytes: not used in OpenID4VP
-        add(SimpleValue.NULL) // EReaderKeyBytes: not used in OpenID4VP
+        add(cborNull()) // DeviceEngagementBytes: not used in OpenID4VP
+        add(cborNull()) // EReaderKeyBytes: not used in OpenID4VP
         add(Array().apply {
             add(UnicodeString(OPENID4VP_HANDOVER))
             add(ByteString(openId4VpHandoverInfoHash(input)))
         })
     }
+
+    /** Not the shared [SimpleValue.NULL]: decoding a tagged null elsewhere would change the transcript. */
+    private fun cborNull() = SimpleValue(SimpleValueType.NULL)
 
     /**
      * ISO 18013-5 §9.1.3.4: the detached COSE payload of deviceSignature,

@@ -79,7 +79,7 @@ internal fun cborInt(value: Long): DataItem =
  * Converts a CBOR data element value to plain Kotlin types for the verification result:
  * text (including tag-0 / tag-1004 dates) → String, integers → Long (or BigInteger when larger),
  * bstr → ByteArray, true/false → Boolean, null/undefined → null, floats → Double,
- * arrays → List, maps → Map keyed by the key's text.
+ * arrays → List, maps → Map whose keys are converted the same way (so 1 and "1" stay apart).
  */
 internal fun DataItem.toKotlinValue(): Any? = when (this) {
     is UnicodeString -> string
@@ -93,12 +93,6 @@ internal fun DataItem.toKotlinValue(): Any? = when (this) {
     is DoublePrecisionFloat -> value
     is AbstractFloat -> value.toDouble()
     is Array -> dataItems.map { it.toKotlinValue() }
-    is Map -> keys.associate { key -> keyText(key) to get(key).toKotlinValue() }
+    is Map -> keys.associate { key -> key.toKotlinValue() to get(key).toKotlinValue() }
     else -> toString()
-}
-
-private fun keyText(key: DataItem): String = when (key) {
-    is UnicodeString -> key.string
-    is Number -> key.value.toString()
-    else -> key.toString()
 }

@@ -2,6 +2,8 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentatio
 
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.NegativeInteger
+import co.nstant.`in`.cbor.model.SimpleValue
+import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_KEY
 import io.mosip.vercred.vcverifier.exception.ValidationException
@@ -51,6 +53,29 @@ class MdocSessionTranscriptTest {
             MdocDeviceResponseTestDataGenerator.encode(MdocDeviceResponseTestDataGenerator.sessionTranscript(session)),
             CborDataItemUtils.toByteArray(MdocSessionTranscript.build(input))
         )
+    }
+
+    @Test
+    fun `SessionTranscript keeps untagged nulls when the shared CBOR null is tagged elsewhere`() {
+        val input = OpenID4VPHandoverInput("client", "nonce", null, "https://verifier.example.com/response")
+        val expected = CborDataItemUtils.toByteArray(MdocSessionTranscript.build(input))
+
+        try {
+            SimpleValue.NULL.setTag(0)
+            assertArrayEquals(expected, CborDataItemUtils.toByteArray(MdocSessionTranscript.build(input)))
+        } finally {
+            SimpleValue.NULL.removeTag()
+        }
+    }
+
+    @Test
+    fun `map values keep number and text keys apart`() {
+        val map = CborMap().apply {
+            put(UnsignedInteger(1), UnicodeString("number"))
+            put(UnicodeString("1"), UnicodeString("text"))
+        }
+
+        assertEquals(mapOf(1L to "number", "1" to "text"), map.toKotlinValue())
     }
 
     @Test
