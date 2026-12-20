@@ -36,7 +36,36 @@ These samples follow the layout of the inji-verify `verify-core/src/test/resourc
 That set could not be used as-is: its `issue_date` is a day after `validFrom`, and the expired sample's
 `signed` is before the DS certificate's `notBefore`, so both fail checks this library makes.
 
+## Presentation samples (`presentation/*.b64url`)
+
+`MsoMdocPresentationSamplesTest` runs every sample through `PresentationVerifier.verifyMsoMdocPresentation`.
+Each failing sample is a valid `DeviceResponse` with **one** change, so it fails only the validation it is
+named after. The dates and DS certificate are the ones above, except in `expired`.
+
+Each file is one base64url `DeviceResponse`. Verify with `MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION`:
+
+- `clientId`: `x509_san_dns:verifier.example.com`
+- `nonce`: `n-0S6_WzA2Mj`
+- `jwkThumbprint`: the 32 bytes `00 01 02 … 1f` (null for `valid-unencrypted-response`)
+- `responseUri`: `https://verifier.example.com/vp-submission`
+
+| File | Expected result |
+|---|---|
+| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-two-documents`, `valid-device-signed-element` | Passes |
+| `expired` | `true` + `ERR_VC_EXPIRED` |
+| `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `device-mac` | `ERR_UNSUPPORTED_DEVICE_AUTH` |
+| `missing-device-key` (empty `deviceKeyInfo`) | `ERR_INVALID_DEVICE_KEY` |
+| `unauthorized-device-signed-element` | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
+| `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` |
+| `tampered-element`, `second-document-invalid` | `ERR_LIKELY_TAMPERED` |
+| `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` |
+| `unsupported-version`, `missing-device-signed`, `missing-issuer-signed`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | `ERR_INVALID_DEVICE_RESPONSE` |
+| `non-zero-status`, `missing-documents`, `empty-documents` | `ERR_DEVICE_RESPONSE_STATUS` |
+
 ## Other files
 
 - `test_ds_key_pkcs8.pem`, `test_ds_mdl.pem`, `test_ds_no_key_usage.pem`: test DS key and
   certificates used by `MdlEdgeCaseTestDataGenerator` for failing and edge cases.
+- `test_device_key_pkcs8.pem`: test holder key matching the `deviceKey` in the presentation samples.
