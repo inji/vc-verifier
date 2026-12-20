@@ -33,6 +33,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIA
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_PROOF_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.OpenID4VPHandoverInput
+import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -652,4 +656,47 @@ class PresentationVerifier {
         return PresentationResultWithCredentialStatusV2(presentationVerificationResult, vcVerificationResults)
     }
 
+    /**
+     * Verifies an `mso_mdoc` presentation received over OpenID4VP 1.0: one `vp_token` entry for an
+     * `mso_mdoc` DCQL query, which is a base64url-encoded ISO 18013-5 `DeviceResponse`.
+     *
+     * For every document it checks the issuer proof (`issuerSigned`, with the same checks as
+     * [CredentialsVerifier.verify] for `MSO_MDOC`, plus `Document.docType` against the MSO) and the
+     * holder proof (`deviceSignature` over the OpenID4VP 1.0 SessionTranscript built from the session
+     * values below, and `keyAuthorizations` for device-signed elements). `deviceMac` is not
+     * supported yet and is rejected with `ERR_UNSUPPORTED_DEVICE_AUTH`.
+     *
+     * Pass the verifier's own request values, never values read from the wallet's response:
+     * @param deviceResponse one `vp_token` entry (base64url CBOR `DeviceResponse`).
+     * @param clientId `client_id` exactly as sent in the request, including its prefix
+     *   (e.g. `x509_san_dns:verifier.example.com`).
+     * @param nonce `nonce` from the request.
+     * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption
+     *   key for `direct_post.jwt`, or null when the response was not encrypted.
+     * @param responseUri `response_uri` from the request (or `redirect_uri` for redirect response modes).
+     * @param mdocStrictProfile as for [CredentialsVerifier.verify].
+     */
+    @JvmOverloads
+    fun verifyMsoMdocPresentation(
+        deviceResponse: String,
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+        mdocStrictProfile: Boolean = false,
+    ): MsoMdocPresentationVerificationResult =
+        verifyMsoMdocPresentation(
+            deviceResponse,
+            OpenID4VPHandoverInput(clientId, nonce, jwkThumbprint, responseUri),
+            MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
+        )
+
+    internal fun verifyMsoMdocPresentation(
+        deviceResponse: String,
+        handover: OpenID4VPHandoverInput,
+        mdocOptions: MsoMdocVerificationOptions,
+    ): MsoMdocPresentationVerificationResult {
+        logger.info("Received mso_mdoc presentation for verification")
+        return MsoMdocPresentationVerifier(mdocOptions).verify(deviceResponse, handover)
+    }
 }

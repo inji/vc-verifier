@@ -225,7 +225,42 @@ object CredentialValidatorConstants {
     const val ERROR_MESSAGE_INVALID_X5C_CERT_VALIDITY =
         "x5c certificate is outside its validity period"
 
-    
+    // mso_mdoc presentation (ISO 18013-5 DeviceResponse over OpenID4VP 1.0)
+    const val ERROR_CODE_INVALID_DEVICE_RESPONSE = "${ERROR_CODE_INVALID}DEVICE_RESPONSE"
+    const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE =
+        "DeviceResponse is not valid base64url-encoded CBOR of the ISO 18013-5 structure"
+    const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION = "DeviceResponse version must be 1.0"
+    const val ERROR_MESSAGE_INVALID_DOCUMENT =
+        "Document must have a text docType, an issuerSigned map and a deviceSigned map"
+
+    const val ERROR_CODE_DEVICE_RESPONSE_STATUS = "ERR_DEVICE_RESPONSE_STATUS"
+    const val ERROR_MESSAGE_DEVICE_RESPONSE_STATUS = "DeviceResponse status is not OK (0)"
+    const val ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS = "DeviceResponse contains no documents"
+
+    const val ERROR_CODE_INVALID_DEVICE_KEY = "${ERROR_CODE_INVALID}DEVICE_KEY"
+    const val ERROR_MESSAGE_INVALID_DEVICE_KEY =
+        "MSO deviceKeyInfo.deviceKey must be an EC2 P-256 COSE_Key"
+
+    const val ERROR_CODE_INVALID_DEVICE_SIGNATURE = "${ERROR_CODE_INVALID}DEVICE_SIGNATURE"
+    const val ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE =
+        "Holder proof failed: deviceSignature does not verify for this session"
+    const val ERROR_MESSAGE_MALFORMED_DEVICE_SIGNATURE =
+        "deviceSignature must be a COSE_Sign1 with a detached (null) payload"
+    const val ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE_ALG = "deviceSignature alg must be ES256 (-7)"
+    const val ERROR_MESSAGE_INVALID_DEVICE_AUTH =
+        "deviceAuth must contain exactly one of deviceSignature or deviceMac"
+    const val ERROR_MESSAGE_INVALID_DEVICE_NAME_SPACES =
+        "deviceSigned.nameSpaces must be tag-24 encoded DeviceNameSpaces"
+
+    const val ERROR_CODE_UNSUPPORTED_DEVICE_AUTH = "ERR_UNSUPPORTED_DEVICE_AUTH"
+    const val ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC =
+        "Holder proof with deviceMac is not supported; only deviceSignature is accepted"
+
+    const val ERROR_CODE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT = "ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT"
+    const val ERROR_MESSAGE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT =
+        "A device-signed data element is not allowed by the MSO keyAuthorizations"
+
+
     val ALGORITHMS_SUPPORTED = listOf(
         "PS256",
         "RS256",

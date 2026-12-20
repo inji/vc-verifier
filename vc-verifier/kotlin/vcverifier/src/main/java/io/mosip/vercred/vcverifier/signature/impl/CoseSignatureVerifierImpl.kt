@@ -1,5 +1,6 @@
 package io.mosip.vercred.vcverifier.signature.impl
 
+import co.nstant.`in`.cbor.model.DataItem
 import com.android.identity.internal.Util
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
 import io.mosip.vercred.vcverifier.signature.SignatureVerifier
@@ -21,4 +22,16 @@ class CoseSignatureVerifierImpl: SignatureVerifier {
             throw SignatureVerificationException("Error while doing COSE signature verification with algorithm - ${publicKey.algorithm}")
         return true
     }
+
+    /**
+     * Verifies a COSE_Sign1 whose payload is detached (null), over [detachedPayload]
+     * (e.g. the mdoc deviceSignature over DeviceAuthenticationBytes).
+     * Returns false when the signature does not verify or the structure is not usable.
+     */
+    fun verifyDetached(publicKey: PublicKey, coseSign1: DataItem, detachedPayload: ByteArray): Boolean =
+        try {
+            Util.coseSign1CheckSignature(coseSign1, detachedPayload, publicKey)
+        } catch (_: Exception) {
+            false
+        }
 }

@@ -52,11 +52,21 @@ class CredentialsVerifier {
         credentialFormat: CredentialFormat,
         validateKeyBindingJwt: Boolean = false,
         mdocStrictProfile: Boolean = false,
+    ): VerificationResult = verifyWithMdocOptions(
+        credential,
+        credentialFormat,
+        validateKeyBindingJwt,
+        MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
+    )
+
+    /** [verify] with full mso_mdoc options (e.g. a pinned clock); used by mdoc presentation verification. */
+    internal fun verifyWithMdocOptions(
+        credential: String,
+        credentialFormat: CredentialFormat,
+        validateKeyBindingJwt: Boolean,
+        mdocOptions: MsoMdocVerificationOptions,
     ): VerificationResult {
-        val credentialVerifier = credentialVerifierFactory.get(
-            credentialFormat,
-            MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
-        )
+        val credentialVerifier = credentialVerifierFactory.get(credentialFormat, mdocOptions)
         val validationStatus = credentialVerifier.validate(credential, validateKeyBindingJwt)
         if (validationStatus.validationMessage.isNotEmpty() && !validationStatus.validationErrorCode.contentEquals(
                 ERROR_CODE_VC_EXPIRED
