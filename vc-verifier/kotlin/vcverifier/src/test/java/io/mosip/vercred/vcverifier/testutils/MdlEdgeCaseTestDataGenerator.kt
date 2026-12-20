@@ -90,6 +90,8 @@ internal object MdlEdgeCaseTestDataGenerator {
         corruptSignature: Boolean = false,
         /** Shape C only: writes a top-level docType beside "documents" (documents[0] keeps [topLevelDocType]). */
         docTypeBesideDocuments: String? = null,
+        /** MSO deviceKeyInfo (e.g. a COSE_Key for holder-proof tests); empty map by default. */
+        deviceKeyInfo: DataItem = CborMap(),
     ): String {
         val privateKey = loadPrivateKey()
         val dsCertificate = certificate ?: loadCertificate(includeKeyUsage)
@@ -135,7 +137,7 @@ internal object MdlEdgeCaseTestDataGenerator {
             put(UnicodeString("version"), UnicodeString("1.0"))
             put(UnicodeString("digestAlgorithm"), UnicodeString("SHA-256"))
             put(UnicodeString("valueDigests"), valueDigests)
-            put(UnicodeString("deviceKeyInfo"), CborMap())
+            put(UnicodeString("deviceKeyInfo"), deviceKeyInfo)
             put(UnicodeString("docType"), UnicodeString(msoDocType))
             put(
                 UnicodeString("validityInfo"),
