@@ -55,6 +55,8 @@ internal object MdocDeviceResponseTestDataGenerator {
         val encodedDeviceNameSpaces: ByteArray = encode(deviceNameSpaces),
         val deviceSignatureTag: Long? = null,
         val errors: DataItem? = null,
+        /** Replaces the encoded protected header `{1: alg}`, e.g. with one that repeats a key. */
+        val encodedProtectedHeader: ByteArray? = null,
     )
 
     fun newDeviceKeyPair(): KeyPair =
@@ -162,7 +164,8 @@ internal object MdocDeviceResponseTestDataGenerator {
         }
         val payload = encode(ByteString(encode(deviceAuthentication)).apply { setTag(24) })
         val algItem: DataItem = if (spec.alg < 0) NegativeInteger(spec.alg) else UnsignedInteger(spec.alg)
-        val protectedHeader = encode(CborMap().apply { put(UnsignedInteger(1), algItem) })
+        val protectedHeader = spec.encodedProtectedHeader
+            ?: encode(CborMap().apply { put(UnsignedInteger(1), algItem) })
         val toBeSigned = encode(CborArray().apply {
             add(UnicodeString("Signature1"))
             add(ByteString(protectedHeader))

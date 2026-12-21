@@ -415,7 +415,8 @@ internal class MsoMdocPresentationVerifier(
             throw ValidationException(ERROR_MESSAGE_MALFORMED_DEVICE_SIGNATURE, ERROR_CODE_INVALID_DEVICE_AUTH)
         }
         val alg = try {
-            val header = BoundedCborDecoder.decode(protectedHeader.bytes).singleOrNull() as? Map
+            val header = BoundedCborDecoder.decode(protectedHeader.bytes, rejectDuplicateKeys = true)
+                .singleOrNull() as? Map
             (header?.get(UnsignedInteger(COSE_ALG_HEADER_LABEL)) as? Number)?.value
         } catch (exception: Exception) {
             null

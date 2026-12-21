@@ -61,19 +61,35 @@ class MsoMdocNameSpacesRawBytesTest {
     }
 
     @Test
-    fun `repeated IssuerSigned keys are rejected`() {
+    fun `repeated IssuerSigned keys or namespaces are rejected for a bare IssuerSigned`() {
         fun text(value: String) = encode(UnicodeString(value))
         val repeatedIssuerAuth = byteArrayOf(0xa2.toByte()) + text("issuerAuth") + encode(Array()) +
             text("issuerAuth") + encode(Array())
         val repeatedNameSpaces = byteArrayOf(0xa2.toByte()) + text("nameSpaces") + encode(Map()) +
             text("nameSpaces") + encode(Map())
+        val repeatedNamespace = byteArrayOf(0xa1.toByte()) + text("nameSpaces") + byteArrayOf(0xa2.toByte()) +
+            text(MDL_NAMESPACE) + encode(Array()) + text(MDL_NAMESPACE) + encode(Array())
 
-        assertThrows(IllegalArgumentException::class.java) {
-            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(repeatedIssuerAuth)
+        listOf(repeatedIssuerAuth, repeatedNameSpaces, repeatedNamespace).forEach { bytes ->
+            assertThrows(IllegalArgumentException::class.java) {
+                MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(bytes)
+            }
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(repeatedNameSpaces)
+    }
+
+    @Test
+    fun `an IssuerSignedItem that repeats a key is rejected`() {
+        val item = byteArrayOf(0xa3.toByte()) +
+            encode(UnicodeString("digestID")) + encode(UnsignedInteger(0)) +
+            encode(UnicodeString("elementIdentifier")) + encode(UnicodeString("given_name")) +
+            encode(UnicodeString("elementIdentifier")) + encode(UnicodeString("family_name"))
+        val namespaces = Map().apply {
+            put(UnicodeString(MDL_NAMESPACE), Array().apply { add(ByteString(item).apply { setTag(24) }) })
         }
+
+        val exception = assertThrows(ValidationException::class.java) { decodeIssuerSignedItems(namespaces) }
+
+        assertEquals(ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM, exception.errorCode)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package io.mosip.vercred.vcverifier
 
+import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.NegativeInteger
@@ -521,6 +522,17 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
+    fun `deviceSignature protected header with a repeated key is rejected`() {
+        // {1: -7, 1: -7}, signed as sent.
+        val repeatedAlg = byteArrayOf(0xa2.toByte(), 0x01, 0x26, 0x01, 0x26)
+        val response = generator.deviceResponse(
+            listOf(document { DocumentSpec(it, deviceKey, encodedProtectedHeader = repeatedAlg) })
+        )
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_AUTH, verify(response).verificationResult.verificationErrorCode)
+    }
+
+    @Test
     fun `document errors are returned for a document that failed`() {
         val errors = CborMap().apply {
             put(UnicodeString(MDL_NAMESPACE), CborMap().apply { put(UnicodeString("age_over_18"), UnsignedInteger(0)) })
@@ -782,32 +794,63 @@ internal class PresentationVerifierMsoMdocTest {
                     put(UnicodeString("deviceSigned"), UnsignedInteger(0))
                 })
             ),
-            Arguments.of(
-                "document repeats a key",
-                mapWithEntries(
-                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
-                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
-                    "deviceSigned" to CborMap(),
+            validDocumentParts().let { parts ->
+                // Valid apart from the repeated key, so only the repeated-key check can fail it.
+                Arguments.of(
+                    "document repeats a key",
+                    mapWithEntries(
+                        "docType" to parts.docType,
+                        "docType" to parts.docType,
+                        "issuerSigned" to parts.issuerSigned,
+                        "deviceSigned" to parts.deviceSigned,
+                    )
                 )
-            ),
-            Arguments.of(
-                "deviceSigned repeats a key",
-                mapWithEntries(
-                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
-                    "issuerSigned" to CborMap(),
-                    "deviceSigned" to null,
-                ) + mapWithEntries("deviceAuth" to CborMap(), "deviceAuth" to CborMap()),
-            ),
+            },
+            validDocumentParts().let { parts ->
+                Arguments.of(
+                    "deviceSigned repeats a key",
+                    mapWithEntries(
+                        "docType" to parts.docType,
+                        "issuerSigned" to parts.issuerSigned,
+                        "deviceSigned" to mapWithEntries(
+                            "nameSpaces" to parts.deviceNameSpaces,
+                            "deviceAuth" to parts.deviceAuth,
+                            "deviceAuth" to parts.deviceAuth,
+                        ),
+                    )
+                )
+            },
         )
 
-        /**
-         * Encodes a map entry by entry, so a key may repeat. A null value is left out: the caller
-         * appends that value's bytes after the map.
-         */
-        private fun mapWithEntries(vararg entries: Pair<String, DataItem?>): ByteArray =
+        /** The encoded parts of a document that verifies for [DEFAULT_SESSION]. */
+        private class DocumentParts(
+            val docType: ByteArray,
+            val issuerSigned: ByteArray,
+            val deviceSigned: ByteArray,
+            val deviceNameSpaces: ByteArray,
+            val deviceAuth: ByteArray,
+        )
+
+        private fun validDocumentParts(): DocumentParts {
+            val generator = MdocDeviceResponseTestDataGenerator
+            val key = generator.newDeviceKeyPair()
+            val issuerSigned = generator.issuerSigned(key)
+            val response = Base64.getUrlDecoder().decode(generator.deviceResponse(listOf(DocumentSpec(issuerSigned, key))))
+            val documents = (CborDecoder.decode(response).single() as CborMap).get(UnicodeString("documents")) as CborArray
+            val deviceSigned = (documents.dataItems.single() as CborMap).get(UnicodeString("deviceSigned")) as CborMap
+            return DocumentParts(
+                docType = generator.encode(UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE)),
+                issuerSigned = issuerSigned,
+                deviceSigned = generator.encode(deviceSigned),
+                deviceNameSpaces = generator.encode(deviceSigned.get(UnicodeString("nameSpaces"))),
+                deviceAuth = generator.encode(deviceSigned.get(UnicodeString("deviceAuth"))),
+            )
+        }
+
+        /** Encodes a map entry by entry from encoded values, so a key may repeat. */
+        private fun mapWithEntries(vararg entries: Pair<String, ByteArray>): ByteArray =
             entries.fold(byteArrayOf((0xa0 + entries.size).toByte())) { bytes, (key, value) ->
-                bytes + MdocDeviceResponseTestDataGenerator.encode(UnicodeString(key)) +
-                    (value?.let { MdocDeviceResponseTestDataGenerator.encode(it) } ?: byteArrayOf())
+                bytes + MdocDeviceResponseTestDataGenerator.encode(UnicodeString(key)) + value
             }
 
         @JvmStatic

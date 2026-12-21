@@ -77,7 +77,8 @@ private fun decodeIssuerSignedItem(namespace: String, index: Int, item: DataItem
         )
     }
     val decodedMap = try {
-        BoundedCborDecoder.decode(item.bytes).firstOrNull() as? Map
+        // A repeated key would let the decoded item differ from what was hashed.
+        BoundedCborDecoder.decode(item.bytes, rejectDuplicateKeys = true).firstOrNull() as? Map
     } catch (exception: Exception) {
         logger.severe("Unable to decode item $index in namespace '$namespace': ${exception.message}")
         null
