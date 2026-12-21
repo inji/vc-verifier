@@ -77,19 +77,33 @@ class MsoMdocNameSpacesRawBytesTest {
         }
     }
 
-    @Test
-    fun `an IssuerSignedItem that repeats a key is rejected`() {
-        val item = byteArrayOf(0xa3.toByte()) +
+    private fun itemNamespaces(vararg identifiers: String): Map {
+        val item = byteArrayOf((0xa2 + identifiers.size).toByte()) +
             encode(UnicodeString("digestID")) + encode(UnsignedInteger(0)) +
-            encode(UnicodeString("elementIdentifier")) + encode(UnicodeString("given_name")) +
-            encode(UnicodeString("elementIdentifier")) + encode(UnicodeString("family_name"))
-        val namespaces = Map().apply {
+            identifiers.fold(ByteArray(0)) { bytes, identifier ->
+                bytes + encode(UnicodeString("elementIdentifier")) + encode(UnicodeString(identifier))
+            } +
+            encode(UnicodeString("elementValue")) + encode(UnicodeString("value"))
+        return Map().apply {
             put(UnicodeString(MDL_NAMESPACE), Array().apply { add(ByteString(item).apply { setTag(24) }) })
         }
+    }
+
+    @Test
+    fun `an IssuerSignedItem that repeats a key is rejected`() {
+        val namespaces = itemNamespaces("given_name", "family_name")
 
         val exception = assertThrows(ValidationException::class.java) { decodeIssuerSignedItems(namespaces) }
 
         assertEquals(ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM, exception.errorCode)
+    }
+
+    @Test
+    fun `the same IssuerSignedItem with one elementIdentifier decodes`() {
+        val items = decodeIssuerSignedItems(itemNamespaces("given_name"))
+
+        assertEquals(listOf("given_name"), items.map { it.elementIdentifier })
+        assertEquals(UnicodeString("value"), items.single().elementValue)
     }
 
     @Test
