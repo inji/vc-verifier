@@ -9,12 +9,43 @@ package io.mosip.vercred.vcverifier.data
  *   verified. Otherwise it carries the response-level error, or the first failing document's error.
  *   As with credential verification, an expired mDL that otherwise verifies is successful with
  *   `ERR_VC_EXPIRED`.
+ *   A successful issuer proof means the mdoc was signed by the certificate it carries. That
+ *   certificate is not checked against a trusted issuer (IACA) root yet, so success alone does not
+ *   show that a genuine authority issued it.
  * @param documentResults one entry per `documents[]` element, in order. Empty when the
- *   DeviceResponse could not be read.
+ *   DeviceResponse could not be read. Several documents are accepted: a caller whose profile allows
+ *   one per `vp_token` entry (HAIP 1.0, or DCQL `multiple: false`) must reject a size above 1.
+ * @param documentErrors the `documentErrors` of the DeviceResponse: documents the wallet could not
+ *   return. Sent by the wallet unsigned, so use it for diagnosis only.
  */
 data class MsoMdocPresentationVerificationResult(
     val verificationResult: VerificationResult,
     val documentResults: List<MsoMdocDocumentVerificationResult>,
+    val documentErrors: List<MsoMdocDocumentError> = emptyList(),
+)
+
+/** One `documentErrors` entry: a requested document the wallet did not return, and its ISO 18013-5 error code. */
+data class MsoMdocDocumentError(val docType: String, val errorCode: Long)
+
+/**
+ * [MsoMdocPresentationVerificationResult] with the status list result of each document.
+ *
+ * [verificationResult] does not include the status: a revoked mDL whose proofs verify is still
+ * successful here, so check [MsoMdocDocumentResultWithCredentialStatus.credentialStatus] too.
+ */
+data class MsoMdocPresentationResultWithCredentialStatus(
+    val verificationResult: VerificationResult,
+    val documentResults: List<MsoMdocDocumentResultWithCredentialStatus>,
+    val documentErrors: List<MsoMdocDocumentError> = emptyList(),
+)
+
+/**
+ * @param credentialStatus status per purpose, as returned by `CredentialsVerifier.getCredentialStatus`.
+ *   Empty when the document did not verify (the status is not checked) or its MSO has no status list.
+ */
+data class MsoMdocDocumentResultWithCredentialStatus(
+    val documentResult: MsoMdocDocumentVerificationResult,
+    val credentialStatus: Map<String, CredentialStatusResult>,
 )
 
 /**
@@ -35,7 +66,12 @@ data class MsoMdocPresentationVerificationResult(
  *   returned as their text.
  * @param deviceSignedClaims the device-signed elements (`deviceSigned.nameSpaces`), in the same
  *   form. These are attested by the wallet only, not by the issuer. Filled only when
- *   [verificationResult] is successful; usually empty.
+ *   [verificationResult] is successful; usually empty. An element may appear here and in
+ *   [issuerSignedClaims]: the issuer-signed value takes precedence, so do not let a merge of the two
+ *   overwrite it.
+ * @param elementErrors the `errors` of the document, as `{ namespace: { element: error code } }`:
+ *   elements the wallet could not return. Unsigned, so use it for diagnosis only. Filled only when
+ *   [verificationResult] is successful.
  */
 data class MsoMdocDocumentVerificationResult(
     val docType: String?,
@@ -44,4 +80,5 @@ data class MsoMdocDocumentVerificationResult(
     val holderProofResult: VerificationResult?,
     val issuerSignedClaims: Map<String, Map<String, Any?>> = emptyMap(),
     val deviceSignedClaims: Map<String, Map<String, Any?>> = emptyMap(),
+    val elementErrors: Map<String, Map<String, Long>> = emptyMap(),
 )

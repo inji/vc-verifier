@@ -51,6 +51,10 @@ internal object MdocDeviceResponseTestDataGenerator {
         /** The session the wallet signs over (a replay uses another request's values). */
         val signedSession: Session = DEFAULT_SESSION,
         val alg: Long = -7,
+        /** Replaces the encoding of [deviceNameSpaces], e.g. with one that repeats a key. */
+        val encodedDeviceNameSpaces: ByteArray = encode(deviceNameSpaces),
+        val deviceSignatureTag: Long? = null,
+        val errors: DataItem? = null,
     )
 
     fun newDeviceKeyPair(): KeyPair =
@@ -104,15 +108,23 @@ internal object MdocDeviceResponseTestDataGenerator {
         version: String = "1.0",
         status: Long = 0,
         includeDocuments: Boolean = true,
+        /** Encoded items sent after [documents], e.g. malformed ones. */
+        rawDocuments: List<ByteArray> = emptyList(),
+        documentErrors: DataItem? = null,
     ): String {
         val out = ByteArrayOutputStream()
-        out.write(header(5, if (includeDocuments) 3 else 2))
+        out.write(header(5, 2 + (if (includeDocuments) 1 else 0) + (if (documentErrors != null) 1 else 0)))
         out.write(encode(UnicodeString("version")))
         out.write(encode(UnicodeString(version)))
         if (includeDocuments) {
             out.write(encode(UnicodeString("documents")))
-            out.write(header(4, documents.size))
+            out.write(header(4, documents.size + rawDocuments.size))
             documents.forEach { out.write(document(it)) }
+            rawDocuments.forEach { out.write(it) }
+        }
+        documentErrors?.let {
+            out.write(encode(UnicodeString("documentErrors")))
+            out.write(encode(it))
         }
         out.write(encode(UnicodeString("status")))
         out.write(encode(UnsignedInteger(status)))
@@ -120,7 +132,7 @@ internal object MdocDeviceResponseTestDataGenerator {
     }
 
     private fun document(spec: DocumentSpec): ByteArray {
-        val deviceNameSpacesBytes = ByteString(encode(spec.deviceNameSpaces)).apply { setTag(24) }
+        val deviceNameSpacesBytes = ByteString(spec.encodedDeviceNameSpaces).apply { setTag(24) }
         val deviceAuth = CborMap().apply {
             if (spec.authMode == DeviceAuthMode.SIGNATURE || spec.authMode == DeviceAuthMode.BOTH) {
                 put(UnicodeString("deviceSignature"), deviceSignature(spec, deviceNameSpacesBytes))
@@ -134,10 +146,11 @@ internal object MdocDeviceResponseTestDataGenerator {
             put(UnicodeString("deviceAuth"), deviceAuth)
         }
         // Written by hand so issuerSigned keeps its exact wire bytes.
-        return header(5, 3) +
+        return header(5, if (spec.errors == null) 3 else 4) +
             encode(UnicodeString("docType")) + encode(UnicodeString(spec.docType)) +
             encode(UnicodeString("issuerSigned")) + spec.issuerSigned +
-            encode(UnicodeString("deviceSigned")) + encode(deviceSigned)
+            encode(UnicodeString("deviceSigned")) + encode(deviceSigned) +
+            (spec.errors?.let { encode(UnicodeString("errors")) + encode(it) } ?: ByteArray(0))
     }
 
     private fun deviceSignature(spec: DocumentSpec, deviceNameSpacesBytes: ByteString): CborArray {
@@ -169,6 +182,7 @@ internal object MdocDeviceResponseTestDataGenerator {
             add(CborMap())
             add(SimpleValue.NULL) // detached payload
             add(ByteString(signature))
+            spec.deviceSignatureTag?.let { setTag(it) }
         }
     }
 

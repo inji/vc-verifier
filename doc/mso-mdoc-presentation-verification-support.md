@@ -23,6 +23,30 @@ Call it once per `vp_token` entry. With DCQL `multiple: true`, each mDL arrives 
 The caller still matches the result against its DCQL query (`doctype_value` and requested claims).
 vc-verifier does not see the query.
 
+`jwkThumbprint` is the 32-byte digest, not its base64url text. `PresentationVerifier().computeJwkThumbprint(jwkJson)`
+returns it for the response-encryption key. A blank `clientId`, `nonce` or `responseUri`, or a thumbprint of
+another length, throws `IllegalArgumentException`: these are mistakes in the calling verifier.
+
+### With credential status
+
+`verifyMsoMdocPresentationAndGetCredentialStatus(...)` takes the same values plus an optional
+`statusPurposeList`, and also checks the MSO status list of each document that verified. HAIP 1.0 verifiers
+need this. The status does **not** change `verificationResult`: a revoked mDL whose proofs verify is still
+`true`, so check each document's `credentialStatus` too.
+
+## What the caller must still check
+
+- **Issuer trust.** The DS certificate is not checked against a trusted issuer (IACA) root yet. Success means
+  "signed by the certificate in the mdoc", and **anyone can create such a certificate**. Do not show a
+  presentation as coming from a genuine authority on this result alone.
+- **Number of documents.** Every document in a `DeviceResponse` is verified and returned. HAIP 1.0 sends each
+  mdoc in its own `DeviceResponse`, and DCQL `multiple: false` allows one presentation per `vp_token` entry. In both cases
+  reject a result with `documentResults.size > 1`.
+- **Who signed an element.** One element can be both issuer-signed and device-signed (with
+  `keyAuthorizations`). The issuer-signed value takes precedence. If you merge the two maps, never let
+  `deviceSignedClaims` overwrite `issuerSignedClaims`.
+- **Expiry and status.** See [Result](#result) and [With credential status](#with-credential-status).
+
 ## Checks
 
 **DeviceResponse**
@@ -30,7 +54,7 @@ vc-verifier does not see the query.
 | Check | Rule | Code |
 |---|---|---|
 | Encoding | base64url, one CBOR map, definite-length, no repeated keys on the hashed/signed path, at most 64 nesting levels | `ERR_INVALID_DEVICE_RESPONSE` |
-| `version` | `1.0` | `ERR_INVALID_DEVICE_RESPONSE` |
+| `version` | major version 1 (`1.x`), as for the MSO | `ERR_INVALID_DEVICE_RESPONSE` |
 | `status` | `0` | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | present and not empty; **every** document is verified | `ERR_DEVICE_RESPONSE_STATUS` |
 | Document | text `docType`, `issuerSigned` map, `deviceSigned` map | `ERR_INVALID_DEVICE_RESPONSE` |
@@ -39,6 +63,7 @@ vc-verifier does not see the query.
 
 | Check | Rule | Code |
 |---|---|---|
+| `issuerSigned` | Exactly `{ issuerAuth, ? nameSpaces }`. The wrapper shapes accepted for credentials are not accepted here | `ERR_INVALID_DEVICE_RESPONSE` |
 | `issuerSigned` | All credential checks, on the bytes as received (MSO signature, DS certificate, digests, mDL rules). Hidden elements are fine | as for credentials |
 | `docType` | `Document.docType` equals the MSO `docType` | `ERR_INVALID_DOC_TYPE` |
 
@@ -48,10 +73,10 @@ vc-verifier does not see the query.
 |---|---|---|
 | Device key | MSO `deviceKeyInfo.deviceKey` is an EC2 P-256 COSE_Key on the curve | `ERR_INVALID_DEVICE_KEY` |
 | `deviceAuth` | `deviceMac` only | `ERR_UNSUPPORTED_DEVICE_AUTH` |
-| `deviceAuth` | exactly one of `deviceSignature` / `deviceMac` | `ERR_INVALID_DEVICE_SIGNATURE` |
-| `deviceSignature` | COSE_Sign1, `alg` ES256 in the protected header, payload null (detached) | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `deviceAuth` | exactly one of `deviceSignature` / `deviceMac` | `ERR_INVALID_DEVICE_AUTH` |
+| `deviceSignature` | COSE_Sign1, `alg` ES256 in the protected header, payload null (detached) | `ERR_INVALID_DEVICE_AUTH` |
 | Signature | verifies with the device key over `DeviceAuthenticationBytes` (below) | `ERR_INVALID_DEVICE_SIGNATURE` |
-| `deviceSigned.nameSpaces` | tag-24 `DeviceNameSpaces` | `ERR_INVALID_DEVICE_RESPONSE` |
+| `deviceSigned.nameSpaces` | tag-24 `DeviceNameSpaces`, at least one element per namespace, no repeated keys | `ERR_INVALID_DEVICE_RESPONSE` |
 | Device-signed elements | each allowed by MSO `keyAuthorizations` (whole namespace, or the element) | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
 
 The signed message (OpenID4VP 1.0 Appendix B.2.6.1, ISO 18013-5 §9.1.3.4):
@@ -74,6 +99,7 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 |---|---|
 | `verificationResult` | Overall. `true` only if the DeviceResponse is valid and every document verified; otherwise the response error or the first failing document's error |
 | `documentResults` | One `MsoMdocDocumentVerificationResult` per document, in order |
+| `documentErrors` | Documents the wallet could not return, with their ISO error code. Unsigned: for diagnosis only |
 
 `MsoMdocDocumentVerificationResult`:
 
@@ -85,6 +111,7 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 | `holderProofResult` | Holder proof. `null` if not run (issuer proof or docType failed) |
 | `issuerSignedClaims` | `{ namespace: { element: value } }`, only when the document verified |
 | `deviceSignedClaims` | Same form, wallet-attested only (not by the issuer); only when the document verified |
+| `elementErrors` | `{ namespace: { element: error code } }`: elements the wallet could not return. Unsigned: for diagnosis only |
 
 Claim values are plain types: `String` (dates as their text), `Long`/`BigInteger`, `Boolean`,
 `Double`, `ByteArray` (e.g. `portrait`), `List`, `Map`, or `null`.
@@ -98,4 +125,4 @@ As for credentials, `true` with `ERR_VC_EXPIRED` means the mDL is expired, not v
 - DC API (`dc_api` / `dc_api.jwt`, `OpenID4VPDCAPIHandover`)
 - ISO 18013-7:2024 (draft 18) `OID4VPHandover` with a wallet-generated nonce
 - In-person (proximity) presentation
-- Status list check for presented mDLs
+- IACA trust chain check (see [What the caller must still check](#what-the-caller-must-still-check))

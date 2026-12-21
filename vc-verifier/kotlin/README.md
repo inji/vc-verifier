@@ -894,6 +894,7 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | `PresentationVerifier.verify(presentation)`              | ✔️         | ✔️                     | ❌            |
 | `PresentationVerifier.verifyAndGetCredentialStatus(...)` | ✔️         | ✔️                     | ✔️           |
 | `PresentationVerifier.verifyMsoMdocPresentation(...)`    | ✔️         | ✔️ (issuer + holder)   | ❌            |
+| `PresentationVerifier.verifyMsoMdocPresentationAndGetCredentialStatus(...)` | ✔️ | ✔️ (issuer + holder) | ✔️ |
 
 ## Public Key Extraction
 

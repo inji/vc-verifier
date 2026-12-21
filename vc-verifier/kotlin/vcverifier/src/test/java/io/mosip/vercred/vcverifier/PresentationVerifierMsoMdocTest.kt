@@ -1,22 +1,41 @@
 package io.mosip.vercred.vcverifier
 
+import co.nstant.`in`.cbor.model.ByteString
+import co.nstant.`in`.cbor.model.DataItem
+import co.nstant.`in`.cbor.model.NegativeInteger
+import co.nstant.`in`.cbor.model.SimpleValue
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify as verifyCalls
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_DEVICE_RESPONSE_STATUS
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_KEY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_SIGNATURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DS_CERT_KEY_USAGE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_LIKELY_TAMPERED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
+import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocDeviceKey
+import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
+import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
+import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures
+import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
@@ -28,6 +47,8 @@ import testutils.MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
 import testutils.MdocDeviceResponseTestDataGenerator.DeviceAuthMode
 import testutils.MdocDeviceResponseTestDataGenerator.DocumentSpec
 import testutils.MdocDeviceResponseTestDataGenerator.Session
+import testutils.mockHttpBytesResponse
+import java.security.interfaces.ECPublicKey
 import java.time.Instant
 import java.util.Base64
 import co.nstant.`in`.cbor.model.Array as CborArray
@@ -191,14 +212,14 @@ internal class PresentationVerifierMsoMdocTest {
     fun `deviceAuth with both or neither proof is invalid`(mode: DeviceAuthMode) {
         val response = generator.deviceResponse(listOf(document { DocumentSpec(it, deviceKey, authMode = mode) }))
 
-        assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, verify(response).verificationResult.verificationErrorCode)
+        assertEquals(ERROR_CODE_INVALID_DEVICE_AUTH, verify(response).verificationResult.verificationErrorCode)
     }
 
     @Test
     fun `deviceSignature with an alg other than ES256 is rejected`() {
         val response = generator.deviceResponse(listOf(document { DocumentSpec(it, deviceKey, alg = -35) }))
 
-        assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, verify(response).verificationResult.verificationErrorCode)
+        assertEquals(ERROR_CODE_INVALID_DEVICE_AUTH, verify(response).verificationResult.verificationErrorCode)
     }
 
     @Test
@@ -269,7 +290,7 @@ internal class PresentationVerifierMsoMdocTest {
         @Suppress("UNUSED_PARAMETER") name: String,
         malformedDocument: ByteArray,
     ) {
-        val result = verify(appendDocument(generator.deviceResponse(listOf(document())), malformedDocument))
+        val result = verify(generator.deviceResponse(listOf(document()), rawDocuments = listOf(malformedDocument)))
 
         assertFalse(result.verificationResult.verificationStatus)
         assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
@@ -323,27 +344,329 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["1.1", "2.0"])
-    fun `DeviceResponse version other than 1_0 is rejected`(version: String) {
+    @ValueSource(strings = ["2.0", "0.9", "1", "1.x", ""])
+    fun `DeviceResponse version with a major other than 1 is rejected`(version: String) {
         val result = verify(generator.deviceResponse(listOf(document()), version = version))
 
         assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
     }
 
-    /** Adds a raw item to the one-element `documents` array, which is followed by only `"status": 0`. */
-    private fun appendDocument(deviceResponse: String, document: ByteArray): String {
-        val bytes = Base64.getUrlDecoder().decode(deviceResponse)
-        val documentsHeader = String(bytes, Charsets.ISO_8859_1).indexOf("documents") + "documents".length
-        bytes[documentsHeader] = 0x82.toByte()
-        val statusStart = bytes.size - ("status".length + 2)
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(
-            bytes.copyOfRange(0, statusStart) + document + bytes.copyOfRange(statusStart, bytes.size)
+    @Test
+    fun `DeviceResponse with a later 1_x minor version is accepted, as for the MSO version`() {
+        val result = verify(generator.deviceResponse(listOf(document()), version = "1.1"))
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+    }
+
+    // issuerSigned structure
+
+    @ParameterizedTest
+    @ValueSource(strings = ["ISSUER_SIGNED", "DOCUMENTS"])
+    fun `issuerSigned that nests a credential wrapper shape is rejected`(shape: String) {
+        val wrapped = generator.issuerSigned(deviceKey) { deviceKeyInfo ->
+            MdlEdgeCaseTestDataGenerator.create(
+                shape = MdlEdgeCaseTestDataGenerator.Shape.valueOf(shape),
+                deviceKeyInfo = deviceKeyInfo,
+            )
+        }
+
+        assertInvalidIssuerSigned(wrapped)
+    }
+
+    @Test
+    fun `issuerSigned with a key beside issuerAuth and nameSpaces is rejected`() {
+        val issuerSigned = decodeMap(generator.issuerSigned(deviceKey))
+        issuerSigned.put(UnicodeString("docType"), UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE))
+
+        assertInvalidIssuerSigned(generator.encode(issuerSigned))
+    }
+
+    @Test
+    fun `issuerSigned without issuerAuth is rejected`() {
+        val issuerSigned = decodeMap(generator.issuerSigned(deviceKey))
+        issuerSigned.remove(UnicodeString("issuerAuth"))
+
+        assertInvalidIssuerSigned(generator.encode(issuerSigned))
+    }
+
+    @Test
+    fun `issuerSigned without nameSpaces passes with no issuer-signed claims`() {
+        val issuerSigned = decodeMap(generator.issuerSigned(deviceKey))
+        issuerSigned.remove(UnicodeString("nameSpaces"))
+
+        val result = verify(generator.deviceResponse(listOf(document(generator.encode(issuerSigned)))))
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+        assertTrue(result.documentResults.single().issuerSignedClaims.isEmpty())
+    }
+
+    @Test
+    fun `indefinite-length issuerSigned is rejected`() {
+        val definite = generator.issuerSigned(deviceKey)
+        assertEquals(0xa2.toByte(), definite[0])
+        val indefinite = byteArrayOf(0xbf.toByte()) + definite.drop(1) + 0xff.toByte()
+
+        val result = verify(generator.deviceResponse(listOf(document(indefinite))))
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
+        assertTrue(result.documentResults.isEmpty())
+    }
+
+    @Test
+    fun `strict profile also applies to presentations`() {
+        fun response(includeKeyUsage: Boolean) = generator.deviceResponse(
+            listOf(document(generator.issuerSigned(deviceKey) { deviceKeyInfo ->
+                MdlEdgeCaseTestDataGenerator.create(includeKeyUsage = includeKeyUsage, deviceKeyInfo = deviceKeyInfo)
+            }))
         )
+        fun verifyWith(response: String, strict: Boolean) = PresentationVerifier().verifyMsoMdocPresentation(
+            response,
+            DEFAULT_SESSION.clientId,
+            DEFAULT_SESSION.nonce,
+            DEFAULT_SESSION.jwkThumbprint,
+            DEFAULT_SESSION.responseUri,
+            mdocStrictProfile = strict,
+        ).verificationResult
+
+        val withoutKeyUsage = response(includeKeyUsage = false)
+        assertTrue(verifyWith(withoutKeyUsage, strict = false).verificationStatus)
+        assertEquals(
+            ERROR_CODE_INVALID_DS_CERT_KEY_USAGE,
+            verifyWith(withoutKeyUsage, strict = true).verificationErrorCode
+        )
+        val conformant = verifyWith(response(includeKeyUsage = true), strict = true)
+        assertTrue(conformant.verificationStatus, conformant.verificationMessage)
+    }
+
+    // deviceSigned structure
+
+    @Test
+    fun `deviceSignature tagged as COSE_Sign1 is accepted`() {
+        val response = generator.deviceResponse(
+            listOf(document { DocumentSpec(it, deviceKey, deviceSignatureTag = 18) })
+        )
+
+        val result = verify(response).verificationResult
+
+        assertTrue(result.verificationStatus, result.verificationMessage)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidDeviceNameSpaces")
+    fun `invalid DeviceNameSpaces is rejected even when signed and authorized`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        encodedDeviceNameSpaces: ByteArray,
+    ) {
+        val issuerSigned = generator.issuerSigned(deviceKey, authorizeMdlNameSpace())
+        val response = generator.deviceResponse(
+            listOf(document(issuerSigned) {
+                DocumentSpec(it, deviceKey, encodedDeviceNameSpaces = encodedDeviceNameSpaces)
+            })
+        )
+
+        val result = verify(response)
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
+        assertTrue(result.documentResults.single().deviceSignedClaims.isEmpty())
+    }
+
+    @Test
+    fun `element both issuer-signed and device-signed keeps the two values apart`() {
+        val deviceSigned = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply {
+                put(UnicodeString("family_name"), UnicodeString("Mallory"))
+            })
+        }
+        val issuerSigned = generator.issuerSigned(deviceKey, authorizeMdlNameSpace())
+        val response = generator.deviceResponse(
+            listOf(document(issuerSigned) { DocumentSpec(it, deviceKey, deviceNameSpaces = deviceSigned) })
+        )
+
+        val doc = verify(response).documentResults.single()
+
+        assertEquals("Doe", doc.issuerSignedClaims.getValue(MDL_NAMESPACE)["family_name"])
+        assertEquals("Mallory", doc.deviceSignedClaims.getValue(MDL_NAMESPACE)["family_name"])
+    }
+
+    // Errors reported by the wallet
+
+    @Test
+    fun `documentErrors and document errors are returned`() {
+        val documentErrors = CborArray().apply {
+            add(CborMap().apply { put(UnicodeString("org.iso.23220.photoid.1"), UnsignedInteger(0)) })
+            add(CborMap().apply { put(UnicodeString("org.example.other"), NegativeInteger(-5)) })
+            add(UnicodeString("malformed entry is skipped"))
+        }
+        val errors = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply { put(UnicodeString("age_over_18"), UnsignedInteger(0)) })
+        }
+        val response = generator.deviceResponse(
+            listOf(document { DocumentSpec(it, deviceKey, errors = errors) }),
+            documentErrors = documentErrors,
+        )
+
+        val result = verify(response)
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+        assertEquals(
+            listOf(MsoMdocDocumentError("org.iso.23220.photoid.1", 0), MsoMdocDocumentError("org.example.other", -5)),
+            result.documentErrors
+        )
+        assertEquals(mapOf(MDL_NAMESPACE to mapOf("age_over_18" to 0L)), result.documentResults.single().elementErrors)
+    }
+
+    @Test
+    fun `documentErrors are returned when the wallet sent no documents`() {
+        val documentErrors = CborArray().apply {
+            add(CborMap().apply { put(UnicodeString("org.iso.18013.5.1.mDL"), UnsignedInteger(0)) })
+        }
+
+        val result = verify(
+            generator.deviceResponse(emptyList(), includeDocuments = false, documentErrors = documentErrors)
+        )
+
+        assertEquals(ERROR_CODE_DEVICE_RESPONSE_STATUS, result.verificationResult.verificationErrorCode)
+        assertEquals(listOf(MsoMdocDocumentError("org.iso.18013.5.1.mDL", 0)), result.documentErrors)
+    }
+
+    @Test
+    fun `unexpected exception fails only its own document`() {
+        val response = generator.deviceResponse(listOf(document(), document()))
+        mockkObject(MdocDeviceKey)
+        try {
+            every { MdocDeviceKey.toPublicKey(any()) } returns deviceKey.public andThenThrows IllegalStateException("boom")
+
+            val result = verify(response)
+
+            assertEquals(ERROR_CODE_VERIFICATION_FAILED, result.verificationResult.verificationErrorCode)
+            assertTrue(result.documentResults[0].verificationResult.verificationStatus)
+            assertFalse(result.documentResults[1].verificationResult.verificationStatus)
+            assertEquals(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE, result.documentResults[1].docType)
+        } finally {
+            unmockkObject(MdocDeviceKey)
+        }
+    }
+
+    // Session values
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unusableSessions")
+    fun `unusable session value is reported to the caller`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        session: Session,
+    ) {
+        val response = generator.deviceResponse(listOf(document()))
+
+        assertThrows<IllegalArgumentException> { verify(response, session) }
+    }
+
+    /** Example from RFC 7638, section 3.1. */
+    @Test
+    fun `computeJwkThumbprint matches the RFC 7638 example and works as jwkThumbprint`() {
+        val modulus = "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRX" +
+            "jBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgn" +
+            "Yb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF" +
+            "44-csFCur-kEgU8awapJzKnqDKgw"
+        val jwk = """{"kty":"RSA","n":"$modulus","e":"AQAB","alg":"RS256","kid":"2011-04-29"}"""
+
+        val thumbprint = PresentationVerifier().computeJwkThumbprint(jwk)
+
+        assertArrayEquals(Base64.getUrlDecoder().decode("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"), thumbprint)
+        val session = DEFAULT_SESSION.copy(jwkThumbprint = thumbprint)
+        val response = generator.deviceResponse(listOf(document { DocumentSpec(it, deviceKey, signedSession = session) }))
+        assertTrue(verify(response, session).verificationResult.verificationStatus)
+    }
+
+    @Test
+    fun `computeJwkThumbprint rejects text that is not a JWK`() {
+        assertThrows<IllegalArgumentException> { PresentationVerifier().computeJwkThumbprint("not a jwk") }
+    }
+
+    // Credential status
+
+    @ParameterizedTest
+    @ValueSource(booleans = [true, false])
+    fun `credential status is returned beside the presentation result`(active: Boolean) {
+        val result = withStatusList(active) { verifyWithStatus(generator.deviceResponse(listOf(statusDocument()))) }
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+        val status = result.documentResults.single().credentialStatus.getValue(STATUS_PURPOSE_REVOCATION)
+        assertEquals(active, status.isValid)
+        assertNull(status.error)
+    }
+
+    @Test
+    fun `credential status is not fetched for a document that did not verify`() {
+        val replayed = statusDocument(DEFAULT_SESSION.copy(nonce = "another-nonce"))
+
+        withStatusList(active = true) {
+            val result = verifyWithStatus(generator.deviceResponse(listOf(replayed)))
+
+            assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, result.verificationResult.verificationErrorCode)
+            assertTrue(result.documentResults.single().credentialStatus.isEmpty())
+            verifyCalls(exactly = 0) { NetworkManagerClient.sendHTTPRequestForBytes(any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun `credential status is empty when the MSO has no status list`() {
+        val result = verifyWithStatus(generator.deviceResponse(listOf(document())))
+
+        assertTrue(result.verificationResult.verificationStatus)
+        assertTrue(result.documentResults.single().credentialStatus.isEmpty())
+    }
+
+    private fun statusDocument(signedSession: Session = DEFAULT_SESSION): DocumentSpec {
+        val credential = MdocStatusListFixtures.mdocWithStatus(
+            deviceKeyInfo = generator.deviceKeyInfo(deviceKey.public as ECPublicKey)
+        )
+        val issuerSigned = decodeMap(Base64.getUrlDecoder().decode(credential)).get(UnicodeString("issuerSigned"))
+        return DocumentSpec(
+            generator.encode(issuerSigned),
+            deviceKey,
+            docType = MdocStatusListFixtures.DOC_TYPE,
+            signedSession = signedSession,
+        )
+    }
+
+    private fun <T> withStatusList(active: Boolean, block: () -> T): T {
+        mockkObject(NetworkManagerClient.Companion)
+        try {
+            val cwt = MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(if (active) 0 else 1))
+            mockHttpBytesResponse(MdocStatusListFixtures.STATUS_URI, cwt)
+            return block()
+        } finally {
+            unmockkObject(NetworkManagerClient.Companion)
+        }
+    }
+
+    private fun verifyWithStatus(deviceResponse: String) =
+        PresentationVerifier().verifyMsoMdocPresentationAndGetCredentialStatus(
+            deviceResponse,
+            DEFAULT_SESSION.clientId,
+            DEFAULT_SESSION.nonce,
+            DEFAULT_SESSION.jwkThumbprint,
+            DEFAULT_SESSION.responseUri,
+        )
+
+    private fun assertInvalidIssuerSigned(issuerSigned: ByteArray) {
+        val result = verify(generator.deviceResponse(listOf(document(issuerSigned))))
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.verificationResult.verificationErrorCode)
+        val doc = result.documentResults.single()
+        assertFalse(doc.issuerProofResult!!.verificationStatus)
+        assertNull(doc.holderProofResult)
+    }
+
+    private fun decodeMap(bytes: ByteArray) = CborDataItemUtils.fromByteArray(bytes) as CborMap
+
+    private fun authorizeMdlNameSpace() = CborMap().apply {
+        put(UnicodeString("nameSpaces"), CborArray().apply { add(UnicodeString(MDL_NAMESPACE)) })
     }
 
     private fun deviceSignedAgeOver18() = CborMap().apply {
         put(UnicodeString(MDL_NAMESPACE), CborMap().apply {
-            put(UnicodeString("age_over_18"), co.nstant.`in`.cbor.model.SimpleValue.TRUE)
+            put(UnicodeString("age_over_18"), SimpleValue.TRUE)
         })
     }
 
@@ -359,6 +682,38 @@ internal class PresentationVerifierMsoMdocTest {
 
         @JvmStatic
         fun invalidDeviceAuthModes() = listOf(DeviceAuthMode.BOTH, DeviceAuthMode.NONE)
+
+        @JvmStatic
+        fun unusableSessions() = listOf(
+            Arguments.of("blank clientId", DEFAULT_SESSION.copy(clientId = " ")),
+            Arguments.of("blank nonce", DEFAULT_SESSION.copy(nonce = "")),
+            Arguments.of("blank responseUri", DEFAULT_SESSION.copy(responseUri = "")),
+            Arguments.of(
+                "base64url text of the thumbprint",
+                DEFAULT_SESSION.copy(
+                    jwkThumbprint = Base64.getUrlEncoder().withoutPadding().encode(DEFAULT_SESSION.jwkThumbprint)
+                )
+            ),
+        )
+
+        @JvmStatic
+        fun invalidDeviceNameSpaces(): List<Arguments> {
+            fun encode(item: DataItem) = MdocDeviceResponseTestDataGenerator.encode(item)
+            val namespace = encode(UnicodeString(MDL_NAMESPACE))
+            val element = encode(UnicodeString("age_over_18"))
+            val oneElement = byteArrayOf(0xa1.toByte()) + element + encode(SimpleValue.TRUE)
+            val repeatedElement = byteArrayOf(0xa2.toByte()) +
+                element + encode(SimpleValue.FALSE) + element + encode(SimpleValue.TRUE)
+            return listOf(
+                Arguments.of("namespace without elements", byteArrayOf(0xa1.toByte()) + namespace + 0xa0.toByte()),
+                Arguments.of("repeated element", byteArrayOf(0xa1.toByte()) + namespace + repeatedElement),
+                Arguments.of(
+                    "repeated namespace",
+                    byteArrayOf(0xa2.toByte()) + namespace + oneElement + namespace + oneElement
+                ),
+                Arguments.of("not a map", encode(ByteString(ByteArray(1)))),
+            )
+        }
 
         @JvmStatic
         fun malformedDocuments() = listOf(

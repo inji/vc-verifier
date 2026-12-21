@@ -8,7 +8,9 @@ import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.Tag
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MSO
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_GENERIC
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
 import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc.MdocStatusResults
@@ -64,12 +66,13 @@ internal const val EXPECTED_UPDATE = "expectedUpdate"
 /** ISO 18013-5: digestID values must be less than 2^31. */
 internal val DIGEST_ID_MAX_EXCLUSIVE: BigInteger = BigInteger.valueOf(1L shl 31)
 internal const val MIN_DIGEST_SALT_BYTES = 16
-/** MSO version: major 1, any minor (e.g. "1.0", "1.1"). */
-internal val MSO_VERSION_PATTERN = Regex("""^1\.\d+$""")
+/** MSO and DeviceResponse version: major 1, any minor (e.g. "1.0", "1.1"). */
+internal val MDOC_VERSION_PATTERN = Regex("""^1\.\d+$""")
 internal val SUPPORTED_DIGEST_ALGORITHMS = setOf("SHA-256", "SHA-384", "SHA-512")
 internal const val TAG_ENCODED_CBOR = 24L
 private const val ISSUER_SIGNED = "issuerSigned"
 private const val ISSUER_AUTH = "issuerAuth"
+private val ISSUER_SIGNED_KEYS = setOf<DataItem>(UnicodeString(ISSUER_AUTH), UnicodeString(NAME_SPACES))
 
 /**
  * Returns the MSO digestAlgorithm, or throws when it is missing or not SHA-256 / SHA-384 / SHA-512.
@@ -93,9 +96,12 @@ class MsoMdocVerifiableCredential(
     private val logger = Logger.getLogger(MsoMdocVerifiableCredential::class.java.name)
 
 
-    override fun validate(credential: String): ValidationStatus {
+    override fun validate(credential: String): ValidationStatus =
+        validationStatusOf { MsoMdocValidator(options).validate(credential) }
+
+    internal fun validationStatusOf(validate: () -> Unit): ValidationStatus {
         try {
-            MsoMdocValidator(options).validate(credential)
+            validate()
             return ValidationStatus("", "")
         } catch (exception: Exception) {
             return when (exception) {
@@ -121,9 +127,21 @@ class MsoMdocVerifiableCredential(
     override fun checkStatus(
         credential: String,
         statusPurposes: List<String>?
+    ): kotlin.collections.Map<String, CredentialStatusResult> =
+        statusResults(statusPurposes) { parse(credential).second }
+
+    /** [checkStatus] for an already parsed credential. */
+    internal fun checkStatus(
+        credentialData: MsoMdocCredentialData,
+        statusPurposes: List<String>?
+    ): kotlin.collections.Map<String, CredentialStatusResult> = statusResults(statusPurposes) { credentialData }
+
+    private fun statusResults(
+        statusPurposes: List<String>?,
+        parse: () -> MsoMdocCredentialData,
     ): kotlin.collections.Map<String, CredentialStatusResult> {
         return try {
-            val (_, credentialData, _) = parse(credential)
+            val credentialData = parse()
             val checker = MdocStatusListChecker()
             when (val parsed = checker.parseStatusPointer(credentialData.mso)) {
                 is MsoStatusListParseResult.Absent -> emptyMap()
@@ -243,12 +261,43 @@ class MsoMdocVerifiableCredential(
         }
         val decodedCredential = cbors[0] as Map
         val (issuerAuth, issuerSignedNamespaces, isLatest) = getIssuerSignedData(decodedCredential)
+        val credentialData = toCredentialData(issuerAuth, issuerSignedNamespaces) {
+            if (captureRawNameSpaces) MsoMdocNameSpacesRawBytes.extract(decodedData) else emptyMap()
+        }
+        return Triple(decodedCredential, credentialData, isLatest)
+    }
+
+    /**
+     * Reads the `issuerSigned` of a DeviceResponse `Document`. Unlike [parse], only the ISO 18013-5
+     * structure `IssuerSigned = { ? nameSpaces, issuerAuth }` is accepted: no wrapper shapes and no other
+     * keys. A missing `nameSpaces` means no issuer-signed element was disclosed.
+     *
+     * @param issuerSigned the decoded item.
+     * @param rawIssuerSigned the same item as received, for the digests.
+     */
+    internal fun parseIssuerSigned(issuerSigned: Map, rawIssuerSigned: ByteArray): MsoMdocCredentialData {
+        val issuerAuth = issuerSigned.getOrNull(ISSUER_AUTH) as? Array
+        val nameSpaces = issuerSigned.getOrNull(NAME_SPACES)
+        val hasOnlyKnownKeys = issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
+        if (issuerAuth == null || (nameSpaces != null && nameSpaces !is Map) || !hasOnlyKnownKeys) {
+            throw ValidationException(ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE)
+        }
+        return toCredentialData(issuerAuth, nameSpaces as? Map ?: Map()) {
+            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(rawIssuerSigned)
+        }
+    }
+
+    private fun toCredentialData(
+        issuerAuth: Array,
+        issuerSignedNamespaces: Map,
+        captureRawItems: () -> kotlin.collections.Map<String, List<ByteArray>>,
+    ): MsoMdocCredentialData {
         validateMsoPayload(issuerAuth)
         val mso = issuerAuth.extractMso()
         val issuerCertificate = extractDocumentSignerCertificate(issuerAuth)
         val docType = mso.get(UnicodeString(DOC_TYPE))
-        val encodedNameSpaceItems = if (!captureRawNameSpaces) emptyMap() else try {
-            MsoMdocNameSpacesRawBytes.extract(decodedData)
+        val encodedNameSpaceItems = try {
+            captureRawItems()
         } catch (exception: Exception) {
             logger.severe("Failed to capture as-received nameSpaces item bytes: ${exception.message}")
             throw ValidationException(
@@ -257,19 +306,15 @@ class MsoMdocVerifiableCredential(
             )
         }
 
-        return Triple(
-            decodedCredential,
-            MsoMdocCredentialData(
-                docType,
-                issuerSigned = MsoMdocCredentialData.IssuerSigned(
-                    issuerAuth,
-                    issuerSignedNamespaces,
-                    encodedNameSpaceItems,
-                ),
-                mso,
-                issuerCertificate,
+        return MsoMdocCredentialData(
+            docType,
+            issuerSigned = MsoMdocCredentialData.IssuerSigned(
+                issuerAuth,
+                issuerSignedNamespaces,
+                encodedNameSpaceItems,
             ),
-            isLatest
+            mso,
+            issuerCertificate,
         )
     }
 

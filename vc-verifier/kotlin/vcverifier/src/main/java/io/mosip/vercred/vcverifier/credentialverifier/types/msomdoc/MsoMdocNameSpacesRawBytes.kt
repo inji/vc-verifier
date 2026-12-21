@@ -42,6 +42,10 @@ internal object MsoMdocNameSpacesRawBytes {
         return documentsRaw ?: issuerSignedRaw ?: latestRaw ?: emptyMap()
     }
 
+    /** [extract] for a bare `IssuerSigned` map; nothing else is looked for. */
+    fun extractFromIssuerSigned(issuerSignedCbor: ByteArray): Map<String, List<ByteArray>> =
+        readIssuerSignedNameSpaces(CborByteScanner(issuerSignedCbor))
+
     private fun readDocumentsNameSpaces(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val arraySize = scanner.readArraySize()
         if (arraySize == 0) {

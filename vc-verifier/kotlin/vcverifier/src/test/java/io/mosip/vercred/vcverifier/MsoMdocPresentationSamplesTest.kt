@@ -30,9 +30,9 @@ internal class MsoMdocPresentationSamplesTest {
         // Signed over a null jwkThumbprint, but the verifier asked for an encrypted response.
         "valid-unencrypted-response, false, ERR_INVALID_DEVICE_SIGNATURE",
         "wrong-device-key, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "unsupported-device-alg, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "device-signature-and-mac, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "missing-device-auth, false, ERR_INVALID_DEVICE_SIGNATURE",
+        "unsupported-device-alg, false, ERR_INVALID_DEVICE_AUTH",
+        "device-signature-and-mac, false, ERR_INVALID_DEVICE_AUTH",
+        "missing-device-auth, false, ERR_INVALID_DEVICE_AUTH",
         "device-mac, false, ERR_UNSUPPORTED_DEVICE_AUTH",
         "missing-device-key, false, ERR_INVALID_DEVICE_KEY",
         "unauthorized-device-signed-element, false, ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT",

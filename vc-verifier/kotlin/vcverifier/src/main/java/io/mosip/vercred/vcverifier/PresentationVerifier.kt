@@ -36,6 +36,7 @@ import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.OpenID4VPHandoverInput
+import io.mosip.vercred.vcverifier.data.MsoMdocPresentationResultWithCredentialStatus
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
@@ -666,15 +667,21 @@ class PresentationVerifier {
      * values below, and `keyAuthorizations` for device-signed elements). `deviceMac` is not
      * supported yet and is rejected with `ERR_UNSUPPORTED_DEVICE_AUTH`.
      *
+     * The DS certificate is not checked against a trusted issuer (IACA) root yet: success means "signed
+     * by the certificate in the mdoc", which anyone can create. Every document in the response is
+     * verified and returned; reject more than one when the profile allows only one.
+     *
      * Pass the verifier's own request values, never values read from the wallet's response:
      * @param deviceResponse one `vp_token` entry (base64url CBOR `DeviceResponse`).
      * @param clientId `client_id` exactly as sent in the request, including its prefix
      *   (e.g. `x509_san_dns:verifier.example.com`).
      * @param nonce `nonce` from the request.
      * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption
-     *   key for `direct_post.jwt`, or null when the response was not encrypted.
+     *   key for `direct_post.jwt`, or null when the response was not encrypted. This is the 32-byte
+     *   digest, not its base64url text; [computeJwkThumbprint] returns it.
      * @param responseUri `response_uri` from the request (or `redirect_uri` for redirect response modes).
      * @param mdocStrictProfile as for [CredentialsVerifier.verify].
+     * @throws IllegalArgumentException when a session value is blank or [jwkThumbprint] is not 32 bytes.
      */
     @JvmOverloads
     fun verifyMsoMdocPresentation(
@@ -690,6 +697,46 @@ class PresentationVerifier {
             OpenID4VPHandoverInput(clientId, nonce, jwkThumbprint, responseUri),
             MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
         )
+
+    /**
+     * [verifyMsoMdocPresentation], plus the status list (revocation / suspension) check of every document
+     * that verified. The status does not change the verification results, so check both.
+     *
+     * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.
+     */
+    @JvmOverloads
+    fun verifyMsoMdocPresentationAndGetCredentialStatus(
+        deviceResponse: String,
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+        statusPurposeList: List<String> = emptyList(),
+        mdocStrictProfile: Boolean = false,
+    ): MsoMdocPresentationResultWithCredentialStatus {
+        logger.info("Received mso_mdoc presentation for verification and status check")
+        return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
+            .verifyAndGetCredentialStatus(
+                deviceResponse,
+                OpenID4VPHandoverInput(clientId, nonce, jwkThumbprint, responseUri),
+                statusPurposeList,
+            )
+    }
+
+    /**
+     * The `jwkThumbprint` for [verifyMsoMdocPresentation]: the RFC 7638 SHA-256 thumbprint of the
+     * verifier's response-encryption key.
+     *
+     * @param encryptionJwk the public (or private) key as JWK JSON.
+     * @throws IllegalArgumentException when [encryptionJwk] is not a valid JWK.
+     */
+    fun computeJwkThumbprint(encryptionJwk: String): ByteArray =
+        try {
+            JWK.parse(encryptionJwk).computeThumbprint("SHA-256").decode()
+        } catch (_: Exception) {
+            // The cause is left out because it could quote key material.
+            throw IllegalArgumentException("encryptionJwk is not a valid JWK")
+        }
 
     internal fun verifyMsoMdocPresentation(
         deviceResponse: String,

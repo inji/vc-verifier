@@ -7,8 +7,11 @@ import io.mosip.vercred.vcverifier.signature.SignatureVerifier
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.security.PublicKey
+import java.util.logging.Logger
 
 class CoseSignatureVerifierImpl: SignatureVerifier {
+    private val logger = Logger.getLogger(CoseSignatureVerifierImpl::class.java.name)
+
     override fun verify(
         publicKey: PublicKey,
         signData: ByteArray,
@@ -31,7 +34,8 @@ class CoseSignatureVerifierImpl: SignatureVerifier {
     fun verifyDetached(publicKey: PublicKey, coseSign1: DataItem, detachedPayload: ByteArray): Boolean =
         try {
             Util.coseSign1CheckSignature(coseSign1, detachedPayload, publicKey)
-        } catch (_: Exception) {
+        } catch (exception: Exception) {
+            logger.warning("Detached COSE_Sign1 could not be checked: $exception")
             false
         }
 }

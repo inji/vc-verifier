@@ -10,6 +10,7 @@ import io.mosip.vercred.vcverifier.credentialverifier.CredentialVerifierFactory
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.CredentialVerificationSummary
+import io.mosip.vercred.vcverifier.data.ValidationStatus
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.LikelyTamperedException
 import io.mosip.vercred.vcverifier.exception.SignatureVerificationException
@@ -53,22 +54,28 @@ class CredentialsVerifier {
         credentialFormat: CredentialFormat,
         validateKeyBindingJwt: Boolean = false,
         mdocStrictProfile: Boolean = false,
-    ): VerificationResult = verifyWithMdocOptions(
-        credential,
-        credentialFormat,
-        validateKeyBindingJwt,
-        MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
-    )
-
-    /** [verify] with full mso_mdoc options (e.g. a pinned clock); used by mdoc presentation verification. */
-    internal fun verifyWithMdocOptions(
-        credential: String,
-        credentialFormat: CredentialFormat,
-        validateKeyBindingJwt: Boolean,
-        mdocOptions: MsoMdocVerificationOptions,
     ): VerificationResult {
-        val credentialVerifier = credentialVerifierFactory.get(credentialFormat, mdocOptions)
-        val validationStatus = credentialVerifier.validate(credential, validateKeyBindingJwt)
+        val credentialVerifier = credentialVerifierFactory.get(
+            credentialFormat,
+            MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
+        )
+        return runChecks(
+            credentialFormat,
+            validate = { credentialVerifier.validate(credential, validateKeyBindingJwt) },
+            verify = { credentialVerifier.verify(credential) },
+        )
+    }
+
+    /**
+     * Runs [validate], then [verify], and maps their outcome to a [VerificationResult]. Also used for
+     * the issuer proof of an mdoc presentation, so both report the same codes.
+     */
+    internal fun runChecks(
+        credentialFormat: CredentialFormat,
+        validate: () -> ValidationStatus,
+        verify: () -> Boolean,
+    ): VerificationResult {
+        val validationStatus = validate()
         if (validationStatus.validationMessage.isNotEmpty() && !validationStatus.validationErrorCode.contentEquals(
                 ERROR_CODE_VC_EXPIRED
             )
@@ -81,7 +88,7 @@ class CredentialsVerifier {
             )
         }
         return try {
-            val verifySignatureStatus = credentialVerifier.verify(credential)
+            val verifySignatureStatus = verify()
             if (verifySignatureStatus) {
                 return VerificationResult(
                     true,

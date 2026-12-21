@@ -24,10 +24,11 @@ internal object BoundedCborDecoder {
     private const val INDEFINITE = -1L
     private const val BREAK = 0xff
 
+    /** @param rejectDuplicateKeys fails on a repeated map key instead of keeping the last value. */
     @Throws(CborException::class)
-    fun decode(bytes: ByteArray): List<DataItem> {
+    fun decode(bytes: ByteArray, rejectDuplicateKeys: Boolean = false): List<DataItem> {
         requireSafeStructure(bytes)
-        return IsolatingDecoder(bytes).decode()
+        return IsolatingDecoder(bytes).apply { isRejectDuplicateKeys = rejectDuplicateKeys }.decode()
     }
 
     /**

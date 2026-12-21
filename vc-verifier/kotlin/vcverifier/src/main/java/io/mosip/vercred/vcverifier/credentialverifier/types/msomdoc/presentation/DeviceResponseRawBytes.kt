@@ -7,9 +7,7 @@ import io.mosip.vercred.vcverifier.utils.CborByteScanner
  * signed, so nothing is re-encoded before a digest or signature check.
  *
  * @param docType the encoded `docType` text string (used in DeviceAuthentication).
- * @param issuerSigned the encoded `IssuerSigned` map. It is the OpenID4VCI 1.0 credential shape
- *   (`{ issuerAuth, nameSpaces }`), so it is verified with the existing mso_mdoc credential checks,
- *   which hash each IssuerSignedItemBytes as received.
+ * @param issuerSigned the encoded `IssuerSigned` map, whose IssuerSignedItemBytes are hashed as received.
  * @param deviceNameSpaces the encoded `DeviceNameSpacesBytes` (#6.24(bstr)), used as received in
  *   DeviceAuthentication.
  */

@@ -3,6 +3,7 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentatio
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.NegativeInteger
 import co.nstant.`in`.cbor.model.SimpleValue
+import co.nstant.`in`.cbor.model.SimpleValueType
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_KEY
@@ -76,6 +77,13 @@ class MdocSessionTranscriptTest {
         }
 
         assertEquals(mapOf(1L to "number", "1" to "text"), map.toKotlinValue())
+    }
+
+    @Test
+    fun `null and undefined become null but an unassigned simple value is rejected`() {
+        assertEquals(null, SimpleValue(SimpleValueType.NULL).toKotlinValue())
+        assertEquals(null, SimpleValue(SimpleValueType.UNDEFINED).toKotlinValue())
+        assertThrows<ValidationException> { SimpleValue(5).toKotlinValue() }
     }
 
     @Test

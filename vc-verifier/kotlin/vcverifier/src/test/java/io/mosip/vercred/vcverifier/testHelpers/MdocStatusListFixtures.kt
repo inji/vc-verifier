@@ -140,7 +140,8 @@ object MdocStatusListFixtures {
         validFrom: String = "2024-01-01T00:00:00Z",
         validUntil: String = "2099-01-01T00:00:00Z",
         includeStatus: Boolean = true,
-        certificate: X509Certificate = keyMaterial.certificate
+        certificate: X509Certificate = keyMaterial.certificate,
+        deviceKeyInfo: DataItem = Map(),
     ): String {
         val validityInfo = Map().apply {
             put(UnicodeString("signed"), taggedDate(signed))
@@ -151,7 +152,7 @@ object MdocStatusListFixtures {
             put(UnicodeString("version"), UnicodeString("1.0"))
             put(UnicodeString("digestAlgorithm"), UnicodeString("SHA-256"))
             put(UnicodeString("valueDigests"), Map())
-            put(UnicodeString("deviceKeyInfo"), Map())
+            put(UnicodeString("deviceKeyInfo"), deviceKeyInfo)
             put(UnicodeString("docType"), UnicodeString(DOC_TYPE))
             put(UnicodeString("validityInfo"), validityInfo)
             if (includeStatus) {

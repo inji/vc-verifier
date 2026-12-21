@@ -54,7 +54,7 @@ Each file is one base64url `DeviceResponse`. Verify with `MdocDeviceResponseTest
 | `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-two-documents`, `valid-device-signed-element` | Passes |
 | `expired` | `true` + `ERR_VC_EXPIRED` |
 | `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | `ERR_INVALID_DEVICE_SIGNATURE` |
-| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | `ERR_INVALID_DEVICE_AUTH` |
 | `device-mac` | `ERR_UNSUPPORTED_DEVICE_AUTH` |
 | `missing-device-key` (empty `deviceKeyInfo`) | `ERR_INVALID_DEVICE_KEY` |
 | `unauthorized-device-signed-element` | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |

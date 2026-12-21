@@ -10,27 +10,9 @@ import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 
-internal const val DEVICE_RESPONSE_VERSION = "version"
-internal const val DEVICE_RESPONSE_VERSION_1_0 = "1.0"
-internal const val DEVICE_RESPONSE_DOCUMENTS = "documents"
-internal const val DEVICE_RESPONSE_STATUS = "status"
-internal const val DOCUMENT_DOC_TYPE = "docType"
-internal const val DOCUMENT_ISSUER_SIGNED = "issuerSigned"
-internal const val DOCUMENT_DEVICE_SIGNED = "deviceSigned"
-internal const val DEVICE_SIGNED_NAME_SPACES = "nameSpaces"
-internal const val DEVICE_SIGNED_DEVICE_AUTH = "deviceAuth"
-internal const val DEVICE_AUTH_SIGNATURE = "deviceSignature"
-internal const val DEVICE_AUTH_MAC = "deviceMac"
-internal const val MSO_DEVICE_KEY_INFO = "deviceKeyInfo"
-internal const val MSO_DEVICE_KEY = "deviceKey"
-internal const val MSO_KEY_AUTHORIZATIONS = "keyAuthorizations"
-internal const val KEY_AUTHORIZATIONS_NAME_SPACES = "nameSpaces"
-internal const val KEY_AUTHORIZATIONS_DATA_ELEMENTS = "dataElements"
-/** ISO 18013-5 §8.3.2.1.2.3: status 0 = OK. */
-internal const val DEVICE_RESPONSE_STATUS_OK = 0L
-
 private const val OPENID4VP_HANDOVER = "OpenID4VPHandover"
 private const val DEVICE_AUTHENTICATION = "DeviceAuthentication"
+private const val SHA256_BYTES = 32
 private const val CBOR_ARRAY_OF_FOUR: Byte = 0x84.toByte()
 
 /**
@@ -43,13 +25,24 @@ private const val CBOR_ARRAY_OF_FOUR: Byte = 0x84.toByte()
  * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption key,
  *   or null when the response was not encrypted.
  * @param responseUri `response_uri` (direct_post / direct_post.jwt) or `redirect_uri` from the request.
+ * @throws IllegalArgumentException when a value is blank or [jwkThumbprint] is not 32 bytes. These are
+ *   mistakes in the calling verifier, not in the presentation.
  */
 internal class OpenID4VPHandoverInput(
     val clientId: String,
     val nonce: String,
     val jwkThumbprint: ByteArray?,
     val responseUri: String,
-)
+) {
+    init {
+        require(clientId.isNotBlank()) { "clientId must not be blank" }
+        require(nonce.isNotBlank()) { "nonce must not be blank" }
+        require(responseUri.isNotBlank()) { "responseUri must not be blank" }
+        require(jwkThumbprint == null || jwkThumbprint.size == SHA256_BYTES) {
+            "jwkThumbprint must be the $SHA256_BYTES-byte SHA-256 digest, not its base64url text"
+        }
+    }
+}
 
 /**
  * Builds the ISO 18013-5 SessionTranscript for the OpenID4VP 1.0 redirect flow

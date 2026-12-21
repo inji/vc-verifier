@@ -229,9 +229,13 @@ object CredentialValidatorConstants {
     const val ERROR_CODE_INVALID_DEVICE_RESPONSE = "${ERROR_CODE_INVALID}DEVICE_RESPONSE"
     const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE =
         "DeviceResponse is not valid base64url-encoded CBOR of the ISO 18013-5 structure"
-    const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION = "DeviceResponse version must be 1.0"
+    const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION = "DeviceResponse version major must be 1"
     const val ERROR_MESSAGE_INVALID_DOCUMENT =
         "Document must have a text docType, an issuerSigned map and a deviceSigned map"
+
+    const val ERROR_MESSAGE_INVALID_ISSUER_SIGNED =
+        "issuerSigned must contain issuerAuth, optionally nameSpaces, and nothing else"
+    const val ERROR_MESSAGE_UNSUPPORTED_ELEMENT_VALUE = "A data element value has an unsupported CBOR type"
 
     const val ERROR_CODE_DEVICE_RESPONSE_STATUS = "ERR_DEVICE_RESPONSE_STATUS"
     const val ERROR_MESSAGE_DEVICE_RESPONSE_STATUS = "DeviceResponse status is not OK (0)"
@@ -244,13 +248,15 @@ object CredentialValidatorConstants {
     const val ERROR_CODE_INVALID_DEVICE_SIGNATURE = "${ERROR_CODE_INVALID}DEVICE_SIGNATURE"
     const val ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE =
         "Holder proof failed: deviceSignature does not verify for this session"
+
+    const val ERROR_CODE_INVALID_DEVICE_AUTH = "${ERROR_CODE_INVALID}DEVICE_AUTH"
     const val ERROR_MESSAGE_MALFORMED_DEVICE_SIGNATURE =
         "deviceSignature must be a COSE_Sign1 with a detached (null) payload"
     const val ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE_ALG = "deviceSignature alg must be ES256 (-7)"
     const val ERROR_MESSAGE_INVALID_DEVICE_AUTH =
         "deviceAuth must contain exactly one of deviceSignature or deviceMac"
     const val ERROR_MESSAGE_INVALID_DEVICE_NAME_SPACES =
-        "deviceSigned.nameSpaces must be tag-24 encoded DeviceNameSpaces"
+        "deviceSigned.nameSpaces must be tag-24 encoded DeviceNameSpaces, with no empty namespace or repeated key"
 
     const val ERROR_CODE_UNSUPPORTED_DEVICE_AUTH = "ERR_UNSUPPORTED_DEVICE_AUTH"
     const val ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC =

@@ -31,7 +31,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_UNTIL
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ALGORITHM
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ID_MAX_EXCLUSIVE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MSO_VERSION_PATTERN
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MDOC_VERSION_PATTERN
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.requireSupportedDigestAlgorithm
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
@@ -39,6 +39,7 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.EXPECTED_UPD
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
@@ -59,13 +60,15 @@ class MsoMdocValidator(
     private val logger = Logger.getLogger(MsoMdocValidator::class.java.name)
 
 
-    fun validate(credential: String): Boolean {
-        try {
-            // The credential shape (A/B/C) only decides where IssuerSigned is found;
-            // every MSO check below applies to all shapes.
-            val (_, credentialData, _) = MsoMdocVerifiableCredential(options)
-                .parse(credential, captureRawNameSpaces = false)
+    fun validate(credential: String): Boolean = validate {
+        // The credential shape (A/B/C) only decides where IssuerSigned is found;
+        // every MSO check applies to all shapes.
+        MsoMdocVerifiableCredential(options).parse(credential, captureRawNameSpaces = false).second
+    }
 
+    internal fun validate(parse: () -> MsoMdocCredentialData): Boolean {
+        try {
+            val credentialData = parse()
             val mso = credentialData.mso
 
             validateMsoStructure(mso)
@@ -115,7 +118,7 @@ class MsoMdocValidator(
         }
 
         val version = (mso.getOrNull(VERSION) as? UnicodeString)?.string
-        if (version == null || !MSO_VERSION_PATTERN.matches(version)) {
+        if (version == null || !MDOC_VERSION_PATTERN.matches(version)) {
             logger.severe("MSO version major must be 1, found: $version")
             throw ValidationException(
                 ERROR_MESSAGE_INVALID_MSO_VERSION,
