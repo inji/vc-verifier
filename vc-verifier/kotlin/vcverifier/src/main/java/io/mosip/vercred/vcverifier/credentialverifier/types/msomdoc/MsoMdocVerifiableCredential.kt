@@ -8,9 +8,7 @@ import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.Tag
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MSO
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_GENERIC
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
 import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc.MdocStatusResults
@@ -72,7 +70,6 @@ internal val SUPPORTED_DIGEST_ALGORITHMS = setOf("SHA-256", "SHA-384", "SHA-512"
 internal const val TAG_ENCODED_CBOR = 24L
 private const val ISSUER_SIGNED = "issuerSigned"
 private const val ISSUER_AUTH = "issuerAuth"
-private val ISSUER_SIGNED_KEYS = setOf<DataItem>(UnicodeString(ISSUER_AUTH), UnicodeString(NAME_SPACES))
 
 /**
  * Returns the MSO digestAlgorithm, or throws when it is missing or not SHA-256 / SHA-384 / SHA-512.
@@ -130,14 +127,19 @@ class MsoMdocVerifiableCredential(
     ): kotlin.collections.Map<String, CredentialStatusResult> =
         statusResults(statusPurposes) { parse(credential).second }
 
-    /** [checkStatus] for an already parsed credential. */
-    internal fun checkStatus(
+    /**
+     * [checkStatus] for an already parsed credential whose issuerAuth signature has been verified,
+     * so it is not checked again.
+     */
+    internal fun checkStatusOfVerified(
         credentialData: MsoMdocCredentialData,
         statusPurposes: List<String>?
-    ): kotlin.collections.Map<String, CredentialStatusResult> = statusResults(statusPurposes) { credentialData }
+    ): kotlin.collections.Map<String, CredentialStatusResult> =
+        statusResults(statusPurposes, issuerAuthVerified = true) { credentialData }
 
     private fun statusResults(
         statusPurposes: List<String>?,
+        issuerAuthVerified: Boolean = false,
         parse: () -> MsoMdocCredentialData,
     ): kotlin.collections.Map<String, CredentialStatusResult> {
         return try {
@@ -150,7 +152,7 @@ class MsoMdocVerifiableCredential(
                     statusPurposes
                 )
                 is MsoStatusListParseResult.Found -> {
-                    if (!issuerAuthSignatureBindsCertificate(credentialData)) {
+                    if (!issuerAuthVerified && !issuerAuthSignatureBindsCertificate(credentialData)) {
                         logger.warning("mDoc issuerAuth is not verified; skipping status fetch")
                         return MdocStatusResults.filterByRequestedPurposes(
                             MdocStatusResults.failure(
@@ -268,23 +270,16 @@ class MsoMdocVerifiableCredential(
     }
 
     /**
-     * Reads the `issuerSigned` of a DeviceResponse `Document`. Unlike [parse], only the ISO 18013-5
-     * structure `IssuerSigned = { ? nameSpaces, issuerAuth }` is accepted: no wrapper shapes and no other
-     * keys. A missing `nameSpaces` means no issuer-signed element was disclosed.
+     * The credential data of an `IssuerSigned` whose structure the caller has already checked.
      *
-     * @param issuerSigned the decoded item.
-     * @param rawIssuerSigned the same item as received, for the digests.
+     * @param rawIssuerSigned the `IssuerSigned` item as received, for the digests.
      */
-    internal fun parseIssuerSigned(issuerSigned: Map, rawIssuerSigned: ByteArray): MsoMdocCredentialData {
-        val issuerAuth = issuerSigned.getOrNull(ISSUER_AUTH) as? Array
-        val nameSpaces = issuerSigned.getOrNull(NAME_SPACES)
-        val hasOnlyKnownKeys = issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
-        if (issuerAuth == null || (nameSpaces != null && nameSpaces !is Map) || !hasOnlyKnownKeys) {
-            throw ValidationException(ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-        }
-        return toCredentialData(issuerAuth, nameSpaces as? Map ?: Map()) {
-            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(rawIssuerSigned)
-        }
+    internal fun credentialDataOf(
+        issuerAuth: Array,
+        nameSpaces: Map,
+        rawIssuerSigned: ByteArray,
+    ): MsoMdocCredentialData = toCredentialData(issuerAuth, nameSpaces) {
+        MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(rawIssuerSigned)
     }
 
     private fun toCredentialData(

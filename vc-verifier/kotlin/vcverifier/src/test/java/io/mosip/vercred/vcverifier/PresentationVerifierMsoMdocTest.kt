@@ -20,6 +20,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_LIKELY_TAMPERED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_ELEMENT_VALUE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
@@ -48,6 +49,10 @@ import testutils.MdocDeviceResponseTestDataGenerator.DeviceAuthMode
 import testutils.MdocDeviceResponseTestDataGenerator.DocumentSpec
 import testutils.MdocDeviceResponseTestDataGenerator.Session
 import testutils.mockHttpBytesResponse
+import com.nimbusds.jose.jwk.Curve
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator
+import com.nimbusds.jose.jwk.gen.OctetSequenceKeyGenerator
+import java.security.MessageDigest
 import java.security.interfaces.ECPublicKey
 import java.time.Instant
 import java.util.Base64
@@ -516,6 +521,41 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
+    fun `document errors are returned for a document that failed`() {
+        val errors = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply { put(UnicodeString("age_over_18"), UnsignedInteger(0)) })
+        }
+        val replayed = DEFAULT_SESSION.copy(nonce = "another-nonce")
+        val response = generator.deviceResponse(
+            listOf(document { DocumentSpec(it, deviceKey, signedSession = replayed, errors = errors) })
+        )
+
+        val doc = verify(response).documentResults.single()
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, doc.verificationResult.verificationErrorCode)
+        assertEquals(mapOf(MDL_NAMESPACE to mapOf("age_over_18" to 0L)), doc.elementErrors)
+    }
+
+    @Test
+    fun `an element value that cannot be converted has its own code and both proofs pass`() {
+        val issuerSigned = generator.issuerSigned(deviceKey, authorizeMdlNameSpace())
+        val deviceSigned = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply { put(UnicodeString("age_over_18"), SimpleValue(5)) })
+        }
+        val response = generator.deviceResponse(
+            listOf(document(issuerSigned) { DocumentSpec(it, deviceKey, deviceNameSpaces = deviceSigned) })
+        )
+
+        val doc = verify(response).documentResults.single()
+
+        assertEquals(ERROR_CODE_UNSUPPORTED_ELEMENT_VALUE, doc.verificationResult.verificationErrorCode)
+        assertFalse(doc.verificationResult.verificationStatus)
+        assertTrue(doc.issuerProofResult!!.verificationStatus)
+        assertTrue(doc.holderProofResult!!.verificationStatus)
+        assertTrue(doc.issuerSignedClaims.isEmpty())
+    }
+
+    @Test
     fun `documentErrors are returned when the wallet sent no documents`() {
         val documentErrors = CborArray().apply {
             add(CborMap().apply { put(UnicodeString("org.iso.18013.5.1.mDL"), UnsignedInteger(0)) })
@@ -560,21 +600,29 @@ internal class PresentationVerifierMsoMdocTest {
         assertThrows<IllegalArgumentException> { verify(response, session) }
     }
 
-    /** Example from RFC 7638, section 3.1. */
+    /** The P-256 key from RFC 7517 Appendix A.1, hashed by hand over its RFC 7638 canonical members. */
     @Test
-    fun `computeJwkThumbprint matches the RFC 7638 example and works as jwkThumbprint`() {
-        val modulus = "0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRX" +
-            "jBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgn" +
-            "Yb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF" +
-            "44-csFCur-kEgU8awapJzKnqDKgw"
-        val jwk = """{"kty":"RSA","n":"$modulus","e":"AQAB","alg":"RS256","kid":"2011-04-29"}"""
+    fun `computeJwkThumbprint matches the RFC 7638 digest of a P-256 key and works as jwkThumbprint`() {
+        val x = "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4"
+        val y = "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
+        val jwk = """{"kty":"EC","crv":"P-256","x":"$x","y":"$y","use":"enc","kid":"1"}"""
+        val canonical = """{"crv":"P-256","kty":"EC","x":"$x","y":"$y"}"""
 
         val thumbprint = PresentationVerifier().computeJwkThumbprint(jwk)
 
-        assertArrayEquals(Base64.getUrlDecoder().decode("NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"), thumbprint)
+        assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()), thumbprint)
         val session = DEFAULT_SESSION.copy(jwkThumbprint = thumbprint)
         val response = generator.deviceResponse(listOf(document { DocumentSpec(it, deviceKey, signedSession = session) }))
         assertTrue(verify(response, session).verificationResult.verificationStatus)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsupportedEncryptionKeys")
+    fun `computeJwkThumbprint accepts only a public P-256 EC key`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        jwk: String,
+    ) {
+        assertThrows<IllegalArgumentException> { PresentationVerifier().computeJwkThumbprint(jwk) }
     }
 
     @Test
@@ -684,6 +732,14 @@ internal class PresentationVerifierMsoMdocTest {
         fun invalidDeviceAuthModes() = listOf(DeviceAuthMode.BOTH, DeviceAuthMode.NONE)
 
         @JvmStatic
+        fun unsupportedEncryptionKeys(): List<Arguments> = listOf(
+            Arguments.of("RSA key", """{"kty":"RSA","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw","e":"AQAB"}"""),
+            Arguments.of("symmetric key", OctetSequenceKeyGenerator(256).generate().toJSONString()),
+            Arguments.of("P-384 key", ECKeyGenerator(Curve.P_384).generate().toPublicJWK().toJSONString()),
+            Arguments.of("private P-256 key", ECKeyGenerator(Curve.P_256).generate().toJSONString()),
+        )
+
+        @JvmStatic
         fun unusableSessions() = listOf(
             Arguments.of("blank clientId", DEFAULT_SESSION.copy(clientId = " ")),
             Arguments.of("blank nonce", DEFAULT_SESSION.copy(nonce = "")),
@@ -726,7 +782,33 @@ internal class PresentationVerifierMsoMdocTest {
                     put(UnicodeString("deviceSigned"), UnsignedInteger(0))
                 })
             ),
+            Arguments.of(
+                "document repeats a key",
+                mapWithEntries(
+                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
+                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
+                    "deviceSigned" to CborMap(),
+                )
+            ),
+            Arguments.of(
+                "deviceSigned repeats a key",
+                mapWithEntries(
+                    "docType" to UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE),
+                    "issuerSigned" to CborMap(),
+                    "deviceSigned" to null,
+                ) + mapWithEntries("deviceAuth" to CborMap(), "deviceAuth" to CborMap()),
+            ),
         )
+
+        /**
+         * Encodes a map entry by entry, so a key may repeat. A null value is left out: the caller
+         * appends that value's bytes after the map.
+         */
+        private fun mapWithEntries(vararg entries: Pair<String, DataItem?>): ByteArray =
+            entries.fold(byteArrayOf((0xa0 + entries.size).toByte())) { bytes, (key, value) ->
+                bytes + MdocDeviceResponseTestDataGenerator.encode(UnicodeString(key)) +
+                    (value?.let { MdocDeviceResponseTestDataGenerator.encode(it) } ?: byteArrayOf())
+            }
 
         @JvmStatic
         fun malformedDeviceResponses(): List<String> {

@@ -725,18 +725,25 @@ class PresentationVerifier {
 
     /**
      * The `jwkThumbprint` for [verifyMsoMdocPresentation]: the RFC 7638 SHA-256 thumbprint of the
-     * verifier's response-encryption key.
+     * verifier's response-encryption key. When several keys are published, pass the one the wallet
+     * used, matched by the JWE `kid`.
      *
-     * @param encryptionJwk the public (or private) key as JWK JSON.
-     * @throws IllegalArgumentException when [encryptionJwk] is not a valid JWK.
+     * @param encryptionJwk the public key as JWK JSON: an EC key on P-256 (HAIP ECDH-ES).
+     * @throws IllegalArgumentException when [encryptionJwk] is not a valid JWK, or not a public P-256 EC key.
      */
-    fun computeJwkThumbprint(encryptionJwk: String): ByteArray =
-        try {
-            JWK.parse(encryptionJwk).computeThumbprint("SHA-256").decode()
+    fun computeJwkThumbprint(encryptionJwk: String): ByteArray {
+        val jwk = try {
+            JWK.parse(encryptionJwk)
         } catch (_: Exception) {
             // The cause is left out because it could quote key material.
             throw IllegalArgumentException("encryptionJwk is not a valid JWK")
         }
+        // HAIP response encryption is ECDH-ES on P-256, with the verifier's public key.
+        require(jwk is ECKey && jwk.curve == Curve.P_256 && !jwk.isPrivate) {
+            "encryptionJwk must be a public EC key on P-256"
+        }
+        return jwk.computeThumbprint("SHA-256").decode()
+    }
 
     internal fun verifyMsoMdocPresentation(
         deviceResponse: String,

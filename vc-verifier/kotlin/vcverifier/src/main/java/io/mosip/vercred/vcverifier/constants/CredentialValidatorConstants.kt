@@ -236,6 +236,7 @@ object CredentialValidatorConstants {
     const val ERROR_MESSAGE_INVALID_ISSUER_SIGNED =
         "issuerSigned must contain issuerAuth, optionally nameSpaces, and nothing else"
     const val ERROR_MESSAGE_UNSUPPORTED_ELEMENT_VALUE = "A data element value has an unsupported CBOR type"
+    const val ERROR_CODE_UNSUPPORTED_ELEMENT_VALUE = "ERR_UNSUPPORTED_ELEMENT_VALUE"
 
     const val ERROR_CODE_DEVICE_RESPONSE_STATUS = "ERR_DEVICE_RESPONSE_STATUS"
     const val ERROR_MESSAGE_DEVICE_RESPONSE_STATUS = "DeviceResponse status is not OK (0)"

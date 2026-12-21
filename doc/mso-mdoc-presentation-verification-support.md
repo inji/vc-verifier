@@ -24,8 +24,11 @@ The caller still matches the result against its DCQL query (`doctype_value` and 
 vc-verifier does not see the query.
 
 `jwkThumbprint` is the 32-byte digest, not its base64url text. `PresentationVerifier().computeJwkThumbprint(jwkJson)`
-returns it for the response-encryption key. A blank `clientId`, `nonce` or `responseUri`, or a thumbprint of
-another length, throws `IllegalArgumentException`: these are mistakes in the calling verifier.
+returns it for the response-encryption key, which must be a public EC key on P-256 (HAIP uses ECDH-ES on P-256).
+When the verifier publishes several encryption keys, thumbprint the one the wallet used, matched by the JWE `kid`.
+A blank `clientId`, `nonce` or `responseUri`, a thumbprint of another length, or a key that is not a public
+P-256 EC key throws `IllegalArgumentException`: these are mistakes in the calling verifier, so catch it in the
+integration and do not let it surface as a server error.
 
 ### With credential status
 
@@ -78,6 +81,7 @@ need this. The status does **not** change `verificationResult`: a revoked mDL wh
 | Signature | verifies with the device key over `DeviceAuthenticationBytes` (below) | `ERR_INVALID_DEVICE_SIGNATURE` |
 | `deviceSigned.nameSpaces` | tag-24 `DeviceNameSpaces`, at least one element per namespace, no repeated keys | `ERR_INVALID_DEVICE_RESPONSE` |
 | Device-signed elements | each allowed by MSO `keyAuthorizations` (whole namespace, or the element) | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
+| Element values | each converts to a plain type (below). Checked after both proofs pass, which keep their `true` results | `ERR_UNSUPPORTED_ELEMENT_VALUE` |
 
 The signed message (OpenID4VP 1.0 Appendix B.2.6.1, ISO 18013-5 §9.1.3.4):
 
@@ -111,7 +115,7 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 | `holderProofResult` | Holder proof. `null` if not run (issuer proof or docType failed) |
 | `issuerSignedClaims` | `{ namespace: { element: value } }`, only when the document verified |
 | `deviceSignedClaims` | Same form, wallet-attested only (not by the issuer); only when the document verified |
-| `elementErrors` | `{ namespace: { element: error code } }`: elements the wallet could not return. Unsigned: for diagnosis only |
+| `elementErrors` | `{ namespace: { element: error code } }`: elements the wallet could not return, also for a document that failed. Unsigned: for diagnosis only |
 
 Claim values are plain types: `String` (dates as their text), `Long`/`BigInteger`, `Boolean`,
 `Double`, `ByteArray` (e.g. `portrait`), `List`, `Map`, or `null`.

@@ -61,6 +61,22 @@ class MsoMdocNameSpacesRawBytesTest {
     }
 
     @Test
+    fun `repeated IssuerSigned keys are rejected`() {
+        fun text(value: String) = encode(UnicodeString(value))
+        val repeatedIssuerAuth = byteArrayOf(0xa2.toByte()) + text("issuerAuth") + encode(Array()) +
+            text("issuerAuth") + encode(Array())
+        val repeatedNameSpaces = byteArrayOf(0xa2.toByte()) + text("nameSpaces") + encode(Map()) +
+            text("nameSpaces") + encode(Map())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(repeatedIssuerAuth)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(repeatedNameSpaces)
+        }
+    }
+
+    @Test
     fun `should capture items for shape B`() {
         val credential = Map().apply {
             put(UnicodeString("docType"), UnicodeString(MDL_DOCTYPE))

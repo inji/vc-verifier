@@ -28,6 +28,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE_ALG
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DOCUMENT
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MALFORMED_DEVICE_SIGNATURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC
@@ -61,6 +62,12 @@ import java.util.logging.Level
 import java.util.logging.Logger
 
 private typealias Claims = kotlin.collections.Map<String, kotlin.collections.Map<String, Any?>>
+private typealias DataElements = kotlin.collections.Map<String, kotlin.collections.Map<String, DataItem>>
+
+private val ISSUER_SIGNED_KEYS = setOf<DataItem>(
+    UnicodeString(ISSUER_SIGNED_ISSUER_AUTH),
+    UnicodeString(ISSUER_SIGNED_NAME_SPACES),
+)
 
 /**
  * Verifies an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0 (one `vp_token` entry for
@@ -124,7 +131,7 @@ internal class MsoMdocPresentationVerifier(
         val checked = check(deviceResponse, handover)
         val documentResults = checked.documents.map { document ->
             val status: kotlin.collections.Map<String, CredentialStatusResult> = document.credentialData
-                ?.let { mdocCredential.checkStatus(it, statusPurposes) }
+                ?.let { mdocCredential.checkStatusOfVerified(it, statusPurposes) }
                 .orEmpty()
             MsoMdocDocumentResultWithCredentialStatus(document.result, status)
         }
@@ -212,7 +219,8 @@ internal class MsoMdocPresentationVerifier(
             "$EXCEPTION_DURING_VERIFICATION${exception.message}",
             ERROR_CODE_VERIFICATION_FAILED
         )
-        CheckedDocument(MsoMdocDocumentVerificationResult(docType, failure, null, null))
+        val errors = runCatching { elementErrors(document) }.getOrDefault(emptyMap())
+        CheckedDocument(MsoMdocDocumentVerificationResult(docType, failure, null, null, elementErrors = errors))
     }
 
     private fun verifyDocument(
@@ -222,6 +230,10 @@ internal class MsoMdocPresentationVerifier(
         sessionTranscript: Array,
     ): CheckedDocument {
         val docType = (document.getOrNull(DOC_TYPE) as? UnicodeString)?.string
+        val elementErrors = elementErrors(document)
+        fun failed(result: VerificationResult, issuerProof: VerificationResult?, holderProof: VerificationResult?) =
+            CheckedDocument(MsoMdocDocumentVerificationResult(docType, result, issuerProof, holderProof, elementErrors = elementErrors))
+
         val issuerSigned = document.getOrNull(DOCUMENT_ISSUER_SIGNED) as? Map
         val deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map
         if (docType == null || issuerSigned == null || deviceSigned == null ||
@@ -229,7 +241,7 @@ internal class MsoMdocPresentationVerifier(
         ) {
             logger.warning("Document $index is malformed")
             val result = VerificationResult(false, ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-            return CheckedDocument(MsoMdocDocumentVerificationResult(docType, result, null, null))
+            return failed(result, null, null)
         }
 
         // 1. Issuer proof
@@ -237,68 +249,95 @@ internal class MsoMdocPresentationVerifier(
         val issuerCheck = issuerProof.result
         if (!issuerCheck.verificationStatus || issuerProof.credentialData == null) {
             logger.warning("Document $index issuer proof failed: ${issuerCheck.verificationErrorCode}")
-            return CheckedDocument(MsoMdocDocumentVerificationResult(docType, issuerCheck, issuerCheck, null))
+            return failed(issuerCheck, issuerCheck, null)
         }
         val mso = issuerProof.credentialData.mso
         if ((mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != docType) {
             logger.warning("Document $index docType does not match the MSO docType")
             val mismatch = VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE)
-            return CheckedDocument(MsoMdocDocumentVerificationResult(docType, mismatch, mismatch, null))
+            return failed(mismatch, mismatch, null)
         }
 
         // 2. Holder proof, only once the issuer proof (and so the MSO deviceKey) is trusted.
-        val deviceSignedClaims = try {
+        val deviceSignedElements = try {
             verifyHolderProof(deviceSigned, raw.docType, raw.deviceNameSpaces, mso, sessionTranscript)
         } catch (exception: ValidationException) {
             logger.warning("Document $index holder proof failed: ${exception.errorCode}")
             val holderFailure = exception.toResult()
-            return CheckedDocument(MsoMdocDocumentVerificationResult(docType, holderFailure, issuerCheck, holderFailure))
+            return failed(holderFailure, issuerCheck, holderFailure)
         }
+        val holderCheck = VerificationResult(true, "", "")
 
-        val issuerSignedClaims: Claims = issuerProof.items
-            .groupBy { it.namespace }
-            .mapValues { (_, items) -> items.associate { it.elementIdentifier to it.elementValue.toKotlinValue() } }
+        // 3. Both proofs passed; a value that cannot be returned fails the document with its own code.
+        val (issuerSignedClaims, deviceSignedClaims) = try {
+            val issuerSignedElements = issuerProof.items.groupBy { it.namespace }
+                .mapValues { (_, items) -> items.associate { it.elementIdentifier to it.elementValue } }
+            issuerSignedElements.toClaims() to deviceSignedElements.toClaims()
+        } catch (exception: ValidationException) {
+            logger.warning("Document $index has an element value that cannot be returned")
+            return failed(exception.toResult(), issuerCheck, holderCheck)
+        }
         val result = MsoMdocDocumentVerificationResult(
             docType = docType,
             verificationResult = issuerCheck,
             issuerProofResult = issuerCheck,
-            holderProofResult = VerificationResult(true, "", ""),
+            holderProofResult = holderCheck,
             issuerSignedClaims = issuerSignedClaims,
             deviceSignedClaims = deviceSignedClaims,
-            elementErrors = elementErrors(document),
+            elementErrors = elementErrors,
         )
         return CheckedDocument(result, issuerProof.credentialData)
     }
 
-    /** The mso_mdoc credential checks on a strictly parsed `IssuerSigned`, which is parsed only once. */
+    private fun DataElements.toClaims(): Claims =
+        mapValues { (_, elements) -> elements.mapValues { (_, value) -> value.toKotlinValue() } }
+
+    /**
+     * The mso_mdoc credential checks on `issuerSigned`. It is parsed strictly, once, before the checks:
+     * a parse failure is the result; otherwise validation and verification both run on the parsed data.
+     */
     private fun verifyIssuerProof(issuerSigned: Map, rawIssuerSigned: ByteArray): IssuerProof {
-        var credentialData: MsoMdocCredentialData? = null
+        val credentialData = try {
+            parseIssuerSigned(issuerSigned, rawIssuerSigned)
+        } catch (exception: Exception) {
+            val status = mdocCredential.validationStatusOf { throw exception }
+            val failure = VerificationResult(false, status.validationMessage, status.validationErrorCode)
+            return IssuerProof(failure, null, emptyList())
+        }
         var items = emptyList<DecodedIssuerSignedItem>()
         val result = credentialsVerifier.runChecks(
             CredentialFormat.MSO_MDOC,
-            validate = {
-                mdocCredential.validationStatusOf {
-                    MsoMdocValidator(options).validate {
-                        mdocCredential.parseIssuerSigned(issuerSigned, rawIssuerSigned).also { credentialData = it }
-                    }
-                }
-            },
+            validate = { mdocCredential.validationStatusOf { MsoMdocValidator(options).validate { credentialData } } },
             verify = {
-                items = MsoMdocVerifier(options).verify(credentialData!!)
+                items = MsoMdocVerifier(options).verify(credentialData)
                 true
             },
         )
         return IssuerProof(result, credentialData, items)
     }
 
-    /** ISO 18013-5 §9.1.3: mdoc authentication with deviceSignature. Returns the device-signed claims. */
+    /**
+     * ISO 18013-5 `IssuerSigned = { ? nameSpaces, issuerAuth }` only: no wrapper shapes and no other
+     * keys. A missing `nameSpaces` means no issuer-signed element was disclosed.
+     */
+    private fun parseIssuerSigned(issuerSigned: Map, rawIssuerSigned: ByteArray): MsoMdocCredentialData {
+        val issuerAuth = issuerSigned.getOrNull(ISSUER_SIGNED_ISSUER_AUTH) as? Array
+        val nameSpaces = issuerSigned.getOrNull(ISSUER_SIGNED_NAME_SPACES)
+        val hasOnlyKnownKeys = issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
+        if (issuerAuth == null || (nameSpaces != null && nameSpaces !is Map) || !hasOnlyKnownKeys) {
+            throw ValidationException(ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE)
+        }
+        return mdocCredential.credentialDataOf(issuerAuth, nameSpaces as? Map ?: Map(), rawIssuerSigned)
+    }
+
+    /** ISO 18013-5 §9.1.3: mdoc authentication with deviceSignature. Returns the device-signed elements. */
     private fun verifyHolderProof(
         deviceSigned: Map,
         rawDocType: ByteArray,
         rawDeviceNameSpaces: ByteArray?,
         mso: Map,
         sessionTranscript: Array,
-    ): Claims {
+    ): DataElements {
         val deviceKey = MdocDeviceKey.toPublicKey(
             mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_DEVICE_KEY)
         )
@@ -335,7 +374,7 @@ internal class MsoMdocPresentationVerifier(
      * `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces),
      * DeviceNameSpaces = { * NameSpace => { + DataElementIdentifier => DataElementValue } }.
      */
-    private fun decodeDeviceNameSpaces(deviceSigned: Map, rawBytes: ByteArray): Claims {
+    private fun decodeDeviceNameSpaces(deviceSigned: Map, rawBytes: ByteArray): DataElements {
         val tagged = deviceSigned.getOrNull(DEVICE_SIGNED_NAME_SPACES) as? ByteString
         if (tagged == null || tagged.tag?.value != TAG_ENCODED_CBOR) {
             throw invalidDeviceNameSpaces()
@@ -361,7 +400,7 @@ internal class MsoMdocPresentationVerifier(
                 ?: throw invalidDeviceNameSpaces()
             namespace to elements.keys.associate { elementKey ->
                 val identifier = (elementKey as? UnicodeString)?.string ?: throw invalidDeviceNameSpaces()
-                identifier to elements.get(elementKey).toKotlinValue()
+                identifier to elements.get(elementKey)
             }
         }
     }
@@ -391,7 +430,7 @@ internal class MsoMdocPresentationVerifier(
      * ? "dataElements": { + NameSpace => [+ DataElementIdentifier] } }. A device-signed element is
      * allowed when its whole namespace is authorized, or the element itself is.
      */
-    private fun requireAuthorized(deviceNameSpaces: Claims, mso: Map) {
+    private fun requireAuthorized(deviceNameSpaces: DataElements, mso: Map) {
         if (deviceNameSpaces.isEmpty()) return
         val keyAuthorizations = mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_KEY_AUTHORIZATIONS) as? Map
         val authorizedNameSpaces = (keyAuthorizations?.getOrNull(KEY_AUTHORIZATIONS_NAME_SPACES) as? Array)

@@ -19,7 +19,7 @@ internal class RawDocument(
 
 /**
  * Captures [RawDocument] for every element of `DeviceResponse.documents`, in order. A document that
- * is not a map keeps its slot with nothing captured, so it fails on its own.
+ * is not a map, or repeats a key, keeps its slot with nothing captured, so it fails on its own.
  * Indefinite-length encoding is rejected by [CborByteScanner].
  */
 internal object DeviceResponseRawBytes {
@@ -41,7 +41,18 @@ internal object DeviceResponseRawBytes {
         val size = scanner.readArraySize()
         // Never size from untrusted input alone: each document takes at least one byte.
         val documents = ArrayList<RawDocument>(minOf(size, scanner.remaining()))
-        repeat(size) { documents.add(readDocument(scanner)) }
+        repeat(size) {
+            // The outer scan bounds each document, so a document-local error (e.g. a repeated key)
+            // fails only that document: its empty slot is reported as malformed.
+            val bytes = scanner.takeItemBytes()
+            documents.add(
+                try {
+                    readDocument(CborByteScanner(bytes))
+                } catch (_: IllegalArgumentException) {
+                    RawDocument(null, null, null)
+                }
+            )
+        }
         return documents
     }
 
