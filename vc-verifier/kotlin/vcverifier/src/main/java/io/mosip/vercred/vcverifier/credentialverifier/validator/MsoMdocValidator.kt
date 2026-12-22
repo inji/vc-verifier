@@ -66,6 +66,9 @@ class MsoMdocValidator(
         MsoMdocVerifiableCredential(options).parse(credential, captureRawNameSpaces = false).second
     }
 
+    /** Validates an already parsed credential, such as the `issuerSigned` of a presentation. */
+    internal fun validate(credentialData: MsoMdocCredentialData): Boolean = validate { credentialData }
+
     internal fun validate(parse: () -> MsoMdocCredentialData): Boolean {
         try {
             val credentialData = parse()

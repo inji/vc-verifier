@@ -96,25 +96,22 @@ class MsoMdocVerifiableCredential(
     override fun validate(credential: String): ValidationStatus =
         validationStatusOf { MsoMdocValidator(options).validate(credential) }
 
-    internal fun validationStatusOf(validate: () -> Unit): ValidationStatus {
+    private fun validationStatusOf(validate: () -> Unit): ValidationStatus {
         try {
             validate()
             return ValidationStatus("", "")
         } catch (exception: Exception) {
-            return when (exception) {
-                is ValidationException -> {
-                    ValidationStatus(exception.errorMessage, exception.errorCode)
-                }
-
-                else -> {
-                    ValidationStatus(
-                        "${CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION}${exception.message}",
-                        ERROR_CODE_GENERIC
-                    )
-                }
-            }
-
+            return validationStatusOf(exception)
         }
+    }
+
+    /** The [ValidationStatus] that [validate] reports for [exception]. */
+    internal fun validationStatusOf(exception: Exception): ValidationStatus = when (exception) {
+        is ValidationException -> ValidationStatus(exception.errorMessage, exception.errorCode)
+        else -> ValidationStatus(
+            "${CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION}${exception.message}",
+            ERROR_CODE_GENERIC
+        )
     }
 
     override fun verify(credential: String): Boolean {

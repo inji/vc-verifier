@@ -1,5 +1,6 @@
 package io.mosip.vercred.vcverifier
 
+import co.nstant.`in`.cbor.model.Array as CborArray
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSObject
 import com.nimbusds.jose.jwk.Curve
@@ -35,7 +36,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.OpenID4VPHandoverInput
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocSessionTranscript
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationResultWithCredentialStatus
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
@@ -76,6 +77,7 @@ private const val ED_KEY_PREFIX = 0xed.toByte()
 private const val MULTICODEC_TRAILING_BYTE = 0x01.toByte()
 private const val P256_KEY_PREFIX_FIRST = 0x80.toByte()
 private const val P256_KEY_PREFIX_SECOND = 0x24.toByte()
+private const val JWK_THUMBPRINT_BYTES = 32
 
 class PresentationVerifier {
     private val logger = Logger.getLogger(PresentationVerifier::class.java.name)
@@ -691,12 +693,12 @@ class PresentationVerifier {
         jwkThumbprint: ByteArray?,
         responseUri: String,
         mdocStrictProfile: Boolean = false,
-    ): MsoMdocPresentationVerificationResult =
-        verifyMsoMdocPresentation(
-            deviceResponse,
-            OpenID4VPHandoverInput(clientId, nonce, jwkThumbprint, responseUri),
-            MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile),
-        )
+    ): MsoMdocPresentationVerificationResult {
+        val sessionTranscript = buildMsoMdocSessionTranscript(clientId, nonce, jwkThumbprint, responseUri)
+        logger.info("Received mso_mdoc presentation for verification")
+        return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
+            .verify(deviceResponse, sessionTranscript)
+    }
 
     /**
      * [verifyMsoMdocPresentation], plus the status list (revocation / suspension) check of every document
@@ -714,13 +716,30 @@ class PresentationVerifier {
         statusPurposeList: List<String> = emptyList(),
         mdocStrictProfile: Boolean = false,
     ): MsoMdocPresentationResultWithCredentialStatus {
+        val sessionTranscript = buildMsoMdocSessionTranscript(clientId, nonce, jwkThumbprint, responseUri)
         logger.info("Received mso_mdoc presentation for verification and status check")
         return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
-            .verifyAndGetCredentialStatus(
-                deviceResponse,
-                OpenID4VPHandoverInput(clientId, nonce, jwkThumbprint, responseUri),
-                statusPurposeList,
-            )
+            .verifyAndGetCredentialStatus(deviceResponse, sessionTranscript, statusPurposeList)
+    }
+
+    /**
+     * The OpenID4VP 1.0 SessionTranscript from the verifier's own request values. Blank values and a
+     * [jwkThumbprint] that is not the 32-byte digest are mistakes in the calling verifier, not in the
+     * presentation, so they throw instead of failing the verification.
+     */
+    private fun buildMsoMdocSessionTranscript(
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+    ): CborArray {
+        require(clientId.isNotBlank()) { "clientId must not be blank" }
+        require(nonce.isNotBlank()) { "nonce must not be blank" }
+        require(responseUri.isNotBlank()) { "responseUri must not be blank" }
+        require(jwkThumbprint == null || jwkThumbprint.size == JWK_THUMBPRINT_BYTES) {
+            "jwkThumbprint must be the $JWK_THUMBPRINT_BYTES-byte SHA-256 digest, not its base64url text"
+        }
+        return MdocSessionTranscript.build(clientId, nonce, jwkThumbprint, responseUri)
     }
 
     /**
@@ -743,14 +762,5 @@ class PresentationVerifier {
             "encryptionJwk must be a public EC key on P-256"
         }
         return jwk.computeThumbprint("SHA-256").decode()
-    }
-
-    internal fun verifyMsoMdocPresentation(
-        deviceResponse: String,
-        handover: OpenID4VPHandoverInput,
-        mdocOptions: MsoMdocVerificationOptions,
-    ): MsoMdocPresentationVerificationResult {
-        logger.info("Received mso_mdoc presentation for verification")
-        return MsoMdocPresentationVerifier(mdocOptions).verify(deviceResponse, handover)
     }
 }

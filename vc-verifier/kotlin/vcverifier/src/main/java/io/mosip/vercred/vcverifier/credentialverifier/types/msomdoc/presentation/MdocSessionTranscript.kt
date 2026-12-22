@@ -12,37 +12,7 @@ import java.security.MessageDigest
 
 private const val OPENID4VP_HANDOVER = "OpenID4VPHandover"
 private const val DEVICE_AUTHENTICATION = "DeviceAuthentication"
-private const val SHA256_BYTES = 32
 private const val CBOR_ARRAY_OF_FOUR: Byte = 0x84.toByte()
-
-/**
- * The session values the verifier used in its OpenID4VP 1.0 request. The verifier passes its own
- * values: they are never taken from the wallet's response.
- *
- * @param clientId `client_id` exactly as sent in the request, including its prefix
- *   (e.g. `x509_san_dns:verifier.example.com`).
- * @param nonce `nonce` from the request.
- * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption key,
- *   or null when the response was not encrypted.
- * @param responseUri `response_uri` (direct_post / direct_post.jwt) or `redirect_uri` from the request.
- * @throws IllegalArgumentException when a value is blank or [jwkThumbprint] is not 32 bytes. These are
- *   mistakes in the calling verifier, not in the presentation.
- */
-internal class OpenID4VPHandoverInput(
-    val clientId: String,
-    val nonce: String,
-    val jwkThumbprint: ByteArray?,
-    val responseUri: String,
-) {
-    init {
-        require(clientId.isNotBlank()) { "clientId must not be blank" }
-        require(nonce.isNotBlank()) { "nonce must not be blank" }
-        require(responseUri.isNotBlank()) { "responseUri must not be blank" }
-        require(jwkThumbprint == null || jwkThumbprint.size == SHA256_BYTES) {
-            "jwkThumbprint must be the $SHA256_BYTES-byte SHA-256 digest, not its base64url text"
-        }
-    }
-}
 
 /**
  * Builds the ISO 18013-5 SessionTranscript for the OpenID4VP 1.0 redirect flow
@@ -55,27 +25,36 @@ internal class OpenID4VPHandoverInput(
  * ```
  *
  * The ISO 18013-7:2024 `OID4VPHandover` (with a wallet-generated mdoc nonce) and the DC API
- * handover are not supported.
+ * handover are not supported. The values are the verifier's own request values; they are checked
+ * by the caller ([io.mosip.vercred.vcverifier.PresentationVerifier]).
  */
 internal object MdocSessionTranscript {
 
-    fun openId4VpHandoverInfoHash(input: OpenID4VPHandoverInput): ByteArray {
+    fun openId4VpHandoverInfoHash(
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+    ): ByteArray {
         val handoverInfo = Array().apply {
-            add(UnicodeString(input.clientId))
-            add(UnicodeString(input.nonce))
-            add(input.jwkThumbprint?.let { ByteString(it) } ?: cborNull())
-            add(UnicodeString(input.responseUri))
+            add(UnicodeString(clientId))
+            add(UnicodeString(nonce))
+            add(if (jwkThumbprint != null) ByteString(jwkThumbprint) else cborNull())
+            add(UnicodeString(responseUri))
         }
         return MessageDigest.getInstance("SHA-256").digest(CborDataItemUtils.toByteArray(handoverInfo))
     }
 
-    fun build(input: OpenID4VPHandoverInput): Array = Array().apply {
-        add(cborNull()) // DeviceEngagementBytes: not used in OpenID4VP
-        add(cborNull()) // EReaderKeyBytes: not used in OpenID4VP
-        add(Array().apply {
+    fun build(clientId: String, nonce: String, jwkThumbprint: ByteArray?, responseUri: String): Array {
+        val handover = Array().apply {
             add(UnicodeString(OPENID4VP_HANDOVER))
-            add(ByteString(openId4VpHandoverInfoHash(input)))
-        })
+            add(ByteString(openId4VpHandoverInfoHash(clientId, nonce, jwkThumbprint, responseUri)))
+        }
+        return Array().apply {
+            add(cborNull()) // DeviceEngagementBytes: not used in OpenID4VP
+            add(cborNull()) // EReaderKeyBytes: not used in OpenID4VP
+            add(handover)
+        }
     }
 
     /** Not the shared [SimpleValue.NULL]: decoding a tagged null elsewhere would change the transcript. */
