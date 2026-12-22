@@ -475,6 +475,44 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
+    fun `device-signed element identifiers that differ only by a tag are rejected`() {
+        val taggedIdentifier = UnicodeString("age_over_18").also { it.setTag(42) }
+        val deviceSigned = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply {
+                put(UnicodeString("age_over_18"), SimpleValue.TRUE)
+                put(taggedIdentifier, SimpleValue.FALSE)
+            })
+        }
+        val issuerSigned = generator.issuerSigned(deviceKey, authorizeMdlNameSpace())
+        val response = generator.deviceResponse(
+            listOf(document(issuerSigned) { DocumentSpec(it, deviceKey, deviceNameSpaces = deviceSigned) })
+        )
+
+        val doc = verify(response).documentResults.single()
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, doc.verificationResult.verificationErrorCode)
+        assertTrue(doc.deviceSignedClaims.isEmpty())
+    }
+
+    @Test
+    fun `device-signed namespaces that differ only by a tag are rejected`() {
+        val taggedNamespace = UnicodeString(MDL_NAMESPACE).also { it.setTag(42) }
+        val deviceSigned = CborMap().apply {
+            put(UnicodeString(MDL_NAMESPACE), CborMap().apply { put(UnicodeString("age_over_18"), SimpleValue.TRUE) })
+            put(taggedNamespace, CborMap().apply { put(UnicodeString("age_over_21"), SimpleValue.FALSE) })
+        }
+        val issuerSigned = generator.issuerSigned(deviceKey, authorizeMdlNameSpace())
+        val response = generator.deviceResponse(
+            listOf(document(issuerSigned) { DocumentSpec(it, deviceKey, deviceNameSpaces = deviceSigned) })
+        )
+
+        val doc = verify(response).documentResults.single()
+
+        assertEquals(ERROR_CODE_INVALID_DEVICE_RESPONSE, doc.verificationResult.verificationErrorCode)
+        assertTrue(doc.deviceSignedClaims.isEmpty())
+    }
+
+    @Test
     fun `element both issuer-signed and device-signed keeps the two values apart`() {
         val deviceSigned = CborMap().apply {
             put(UnicodeString(MDL_NAMESPACE), CborMap().apply {

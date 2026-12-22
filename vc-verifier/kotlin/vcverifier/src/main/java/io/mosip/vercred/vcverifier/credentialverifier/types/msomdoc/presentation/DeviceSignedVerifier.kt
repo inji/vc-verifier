@@ -145,14 +145,18 @@ internal class DeviceSignedVerifier {
         val nameSpaces = decodeSingleOrNull(tagged.bytes, rejectDuplicateKeys = true) as? Map
             ?: throw invalidDeviceNameSpaces()
 
+        // CBOR keys that differ only by a tag are distinct map keys but convert to the same string:
+        // reject them, so no element is silently dropped.
         val result = linkedMapOf<String, kotlin.collections.Map<String, DataItem>>()
         for (namespaceKey in nameSpaces.keys) {
             val namespace = (namespaceKey as? UnicodeString)?.string ?: throw invalidDeviceNameSpaces()
+            if (namespace in result) throw invalidDeviceNameSpaces()
             val elements = nameSpaces.get(namespaceKey) as? Map
             if (elements == null || elements.keys.isEmpty()) throw invalidDeviceNameSpaces()
             val elementValues = linkedMapOf<String, DataItem>()
             for (elementKey in elements.keys) {
                 val identifier = (elementKey as? UnicodeString)?.string ?: throw invalidDeviceNameSpaces()
+                if (identifier in elementValues) throw invalidDeviceNameSpaces()
                 elementValues[identifier] = elements.get(elementKey)
             }
             result[namespace] = elementValues
