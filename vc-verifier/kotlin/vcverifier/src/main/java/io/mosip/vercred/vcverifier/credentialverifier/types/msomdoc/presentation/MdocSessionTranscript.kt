@@ -84,20 +84,21 @@ internal object MdocSessionTranscript {
      * `DeviceAuthenticationBytes = #6.24(bstr .cbor DeviceAuthentication)` with
      * `DeviceAuthentication = [ "DeviceAuthentication", SessionTranscript, DocType, DeviceNameSpacesBytes ]`.
      *
-     * [rawDocType] and [rawDeviceNameSpaces] are spliced in exactly as received, so a wallet's
-     * encoding choices cannot make a valid signature fail (or be re-encoded into a different one).
+     * [deviceNameSpacesBytes] is spliced in exactly as received, so a wallet's encoding choices cannot
+     * make a valid signature fail (or be re-encoded into a different one). [docType] is plain text,
+     * so it is encoded again.
      */
     fun deviceAuthenticationBytes(
         sessionTranscript: Array,
-        rawDocType: ByteArray,
-        rawDeviceNameSpaces: ByteArray,
+        docType: String,
+        deviceNameSpacesBytes: ByteArray,
     ): ByteArray {
         val deviceAuthentication = ByteArrayOutputStream().apply {
             write(byteArrayOf(CBOR_ARRAY_OF_FOUR))
             write(CborDataItemUtils.toByteArray(UnicodeString(DEVICE_AUTHENTICATION)))
             write(CborDataItemUtils.toByteArray(sessionTranscript))
-            write(rawDocType)
-            write(rawDeviceNameSpaces)
+            write(CborDataItemUtils.toByteArray(UnicodeString(docType)))
+            write(deviceNameSpacesBytes)
         }.toByteArray()
         return CborDataItemUtils.toByteArray(
             ByteString(deviceAuthentication).apply { setTag(TAG_ENCODED_CBOR) }

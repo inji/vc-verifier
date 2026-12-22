@@ -7,11 +7,12 @@ base64url CBOR. Base45 (QR transport) is not accepted.
 
 | Shape | Structure |
 |---|---|
-| A | `{ issuerAuth, nameSpaces }` |
-| B | `{ docType, issuerSigned: { issuerAuth, nameSpaces } }` |
+| A | `{ issuerAuth, ? nameSpaces }` |
+| B | `{ docType, issuerSigned: { issuerAuth, ? nameSpaces } }` |
 | C | `{ documents: [ { docType, issuerSigned } ] }`, only `documents[0]` is used |
 
-All checks run for every shape.
+All checks run for every shape. `nameSpaces` is optional (ISO 18013-5): when it is missing, no
+issuer-signed element is disclosed. If a namespace is repeated, the last one is used.
 
 ## Checks
 

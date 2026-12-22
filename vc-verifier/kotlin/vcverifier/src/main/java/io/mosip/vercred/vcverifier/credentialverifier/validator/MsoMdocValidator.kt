@@ -39,7 +39,6 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.EXPECTED_UPD
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
@@ -60,18 +59,12 @@ class MsoMdocValidator(
     private val logger = Logger.getLogger(MsoMdocValidator::class.java.name)
 
 
-    fun validate(credential: String): Boolean = validate {
-        // The credential shape (A/B/C) only decides where IssuerSigned is found;
-        // every MSO check applies to all shapes.
-        MsoMdocVerifiableCredential(options).parse(credential, captureRawNameSpaces = false).second
-    }
-
-    /** Validates an already parsed credential, such as the `issuerSigned` of a presentation. */
-    internal fun validate(credentialData: MsoMdocCredentialData): Boolean = validate { credentialData }
-
-    internal fun validate(parse: () -> MsoMdocCredentialData): Boolean {
+    fun validate(credential: String): Boolean {
         try {
-            val credentialData = parse()
+            // The credential shape (A/B/C) only decides where IssuerSigned is found;
+            // every MSO check applies to all shapes.
+            val credentialData = MsoMdocVerifiableCredential(options)
+                .parse(credential, captureRawNameSpaces = false).second
             val mso = credentialData.mso
 
             validateMsoStructure(mso)

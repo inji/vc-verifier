@@ -61,18 +61,18 @@ need this. The status does **not** change `verificationResult`: a revoked mDL wh
 
 | Check | Rule | Code |
 |---|---|---|
-| Encoding | base64url, one CBOR map, definite-length, no repeated keys on the hashed/signed path, at most 64 nesting levels | `ERR_INVALID_DEVICE_RESPONSE` |
+| Encoding | base64url, one CBOR map, definite-length, at most 64 nesting levels; no repeated keys in the DeviceResponse map | `ERR_INVALID_DEVICE_RESPONSE` |
 | `version` | major version 1 (`1.x`), as for the MSO | `ERR_INVALID_DEVICE_RESPONSE` |
 | `status` | `0` | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | present and not empty; **every** document is verified | `ERR_DEVICE_RESPONSE_STATUS` |
-| Document | text `docType`, `issuerSigned` map, `deviceSigned` map | `ERR_INVALID_DEVICE_RESPONSE` |
+| Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys in the document, `issuerSigned` or `deviceSigned` | `ERR_INVALID_DEVICE_RESPONSE` |
 
 **Issuer proof (each document)**
 
 | Check | Rule | Code |
 |---|---|---|
 | `issuerSigned` | Exactly `{ issuerAuth, ? nameSpaces }`. The wrapper shapes accepted for credentials are not accepted here | `ERR_INVALID_DEVICE_RESPONSE` |
-| `issuerSigned` | All credential checks, on the bytes as received (MSO signature, DS certificate, digests, mDL rules). Hidden elements are fine | as for credentials |
+| `issuerSigned` | `CredentialsVerifier.verify` for `MSO_MDOC` on the bytes as received (MSO signature, DS certificate, digests, mDL rules), so an expired mDL is still `true` with `ERR_VC_EXPIRED`. Hidden elements are fine | as for credentials |
 | `docType` | `Document.docType` equals the MSO `docType` | `ERR_INVALID_DOC_TYPE` |
 
 **Holder proof (each document, only after the issuer proof passes)**
@@ -96,7 +96,7 @@ SessionTranscript        = [ null, null, [ "OpenID4VPHandover", SHA-256(CBOR(Ope
 DeviceAuthenticationBytes = #6.24(bstr .cbor [ "DeviceAuthentication", SessionTranscript, docType, DeviceNameSpacesBytes ])
 ```
 
-`docType` and `DeviceNameSpacesBytes` are used exactly as received. A response made for another
+`DeviceNameSpacesBytes` is used exactly as received; `docType` is plain text, so it is encoded again. A response made for another
 request (different `nonce`, `clientId`, `responseUri` or encryption key) or by another wallet fails
 with `ERR_INVALID_DEVICE_SIGNATURE`.
 

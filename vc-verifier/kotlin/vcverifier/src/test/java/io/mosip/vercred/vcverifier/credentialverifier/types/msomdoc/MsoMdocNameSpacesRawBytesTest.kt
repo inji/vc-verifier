@@ -60,23 +60,6 @@ class MsoMdocNameSpacesRawBytesTest {
         assertArrayEquals(encode(taggedItem("a")), raw.getValue(MDL_NAMESPACE)[0])
     }
 
-    @Test
-    fun `repeated IssuerSigned keys or namespaces are rejected for a bare IssuerSigned`() {
-        fun text(value: String) = encode(UnicodeString(value))
-        val repeatedIssuerAuth = byteArrayOf(0xa2.toByte()) + text("issuerAuth") + encode(Array()) +
-            text("issuerAuth") + encode(Array())
-        val repeatedNameSpaces = byteArrayOf(0xa2.toByte()) + text("nameSpaces") + encode(Map()) +
-            text("nameSpaces") + encode(Map())
-        val repeatedNamespace = byteArrayOf(0xa1.toByte()) + text("nameSpaces") + byteArrayOf(0xa2.toByte()) +
-            text(MDL_NAMESPACE) + encode(Array()) + text(MDL_NAMESPACE) + encode(Array())
-
-        listOf(repeatedIssuerAuth, repeatedNameSpaces, repeatedNamespace).forEach { bytes ->
-            assertThrows(IllegalArgumentException::class.java) {
-                MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(bytes)
-            }
-        }
-    }
-
     private fun itemNamespaces(vararg identifiers: String): Map {
         val item = byteArrayOf((0xa2 + identifiers.size).toByte()) +
             encode(UnicodeString("digestID")) + encode(UnsignedInteger(0)) +

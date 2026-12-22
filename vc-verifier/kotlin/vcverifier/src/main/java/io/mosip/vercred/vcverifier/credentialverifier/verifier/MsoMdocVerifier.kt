@@ -86,13 +86,6 @@ internal class MsoMdocVerifier(
         true
     }
 
-    /**
-     * Verifies an already parsed credential that has no outer docType.
-     * Returns the items whose digests were checked.
-     */
-    fun verify(credentialData: MsoMdocCredentialData): List<DecodedIssuerSignedItem> =
-        mapExceptions { verifyIssuerSigned(credentialData) }
-
     private fun verifyIssuerSigned(
         credentialData: MsoMdocCredentialData,
         verifyOuterDocType: (Map) -> Unit = {},

@@ -96,19 +96,13 @@ class MsoMdocVerifiableCredential(
     override fun validate(credential: String): ValidationStatus =
         validationStatusOf { MsoMdocValidator(options).validate(credential) }
 
-    private fun validationStatusOf(validate: () -> Unit): ValidationStatus {
-        try {
-            validate()
-            return ValidationStatus("", "")
-        } catch (exception: Exception) {
-            return validationStatusOf(exception)
-        }
-    }
-
-    /** The [ValidationStatus] that [validate] reports for [exception]. */
-    internal fun validationStatusOf(exception: Exception): ValidationStatus = when (exception) {
-        is ValidationException -> ValidationStatus(exception.errorMessage, exception.errorCode)
-        else -> ValidationStatus(
+    private fun validationStatusOf(validate: () -> Unit): ValidationStatus = try {
+        validate()
+        ValidationStatus("", "")
+    } catch (exception: ValidationException) {
+        ValidationStatus(exception.errorMessage, exception.errorCode)
+    } catch (exception: Exception) {
+        ValidationStatus(
             "${CredentialValidatorConstants.EXCEPTION_DURING_VALIDATION}${exception.message}",
             ERROR_CODE_GENERIC
         )
@@ -121,26 +115,9 @@ class MsoMdocVerifiableCredential(
     override fun checkStatus(
         credential: String,
         statusPurposes: List<String>?
-    ): kotlin.collections.Map<String, CredentialStatusResult> =
-        statusResults(statusPurposes) { parse(credential).second }
-
-    /**
-     * [checkStatus] for an already parsed credential whose issuerAuth signature has been verified,
-     * so it is not checked again.
-     */
-    internal fun checkStatusOfVerified(
-        credentialData: MsoMdocCredentialData,
-        statusPurposes: List<String>?
-    ): kotlin.collections.Map<String, CredentialStatusResult> =
-        statusResults(statusPurposes, issuerAuthVerified = true) { credentialData }
-
-    private fun statusResults(
-        statusPurposes: List<String>?,
-        issuerAuthVerified: Boolean = false,
-        parse: () -> MsoMdocCredentialData,
     ): kotlin.collections.Map<String, CredentialStatusResult> {
         return try {
-            val credentialData = parse()
+            val credentialData = parse(credential).second
             val checker = MdocStatusListChecker()
             when (val parsed = checker.parseStatusPointer(credentialData.mso)) {
                 is MsoStatusListParseResult.Absent -> emptyMap()
@@ -149,7 +126,7 @@ class MsoMdocVerifiableCredential(
                     statusPurposes
                 )
                 is MsoStatusListParseResult.Found -> {
-                    if (!issuerAuthVerified && !issuerAuthSignatureBindsCertificate(credentialData)) {
+                    if (!issuerAuthSignatureBindsCertificate(credentialData)) {
                         logger.warning("mDoc issuerAuth is not verified; skipping status fetch")
                         return MdocStatusResults.filterByRequestedPurposes(
                             MdocStatusResults.failure(
@@ -260,36 +237,26 @@ class MsoMdocVerifiableCredential(
         }
         val decodedCredential = cbors[0] as Map
         val (issuerAuth, issuerSignedNamespaces, isLatest) = getIssuerSignedData(decodedCredential)
-        val credentialData = toCredentialData(issuerAuth, issuerSignedNamespaces) {
-            if (captureRawNameSpaces) MsoMdocNameSpacesRawBytes.extract(decodedData) else emptyMap()
-        }
+        val credentialData = toCredentialData(
+            issuerAuth,
+            issuerSignedNamespaces,
+            rawCredential = if (captureRawNameSpaces) decodedData else null,
+        )
         return Triple(decodedCredential, credentialData, isLatest)
     }
 
-    /**
-     * The credential data of an `IssuerSigned` whose structure the caller has already checked.
-     *
-     * @param rawIssuerSigned the `IssuerSigned` item as received, for the digests.
-     */
-    internal fun credentialDataOf(
-        issuerAuth: Array,
-        nameSpaces: Map,
-        rawIssuerSigned: ByteArray,
-    ): MsoMdocCredentialData = toCredentialData(issuerAuth, nameSpaces) {
-        MsoMdocNameSpacesRawBytes.extractFromIssuerSigned(rawIssuerSigned)
-    }
-
+    /** @param rawCredential the credential as received, for the digests; null when they are not checked. */
     private fun toCredentialData(
         issuerAuth: Array,
         issuerSignedNamespaces: Map,
-        captureRawItems: () -> kotlin.collections.Map<String, List<ByteArray>>,
+        rawCredential: ByteArray?,
     ): MsoMdocCredentialData {
         validateMsoPayload(issuerAuth)
         val mso = issuerAuth.extractMso()
         val issuerCertificate = extractDocumentSignerCertificate(issuerAuth)
         val docType = mso.get(UnicodeString(DOC_TYPE))
         val encodedNameSpaceItems = try {
-            captureRawItems()
+            if (rawCredential == null) emptyMap() else MsoMdocNameSpacesRawBytes.extract(rawCredential)
         } catch (exception: Exception) {
             logger.severe("Failed to capture as-received nameSpaces item bytes: ${exception.message}")
             throw ValidationException(
@@ -320,28 +287,34 @@ class MsoMdocVerifiableCredential(
         throw RuntimeException("Invalid IssuerAuth structure in mDoc")
     }
 
+    /**
+     * ISO 18013-5 `IssuerSigned = { ? nameSpaces, issuerAuth }`: a missing `nameSpaces` means no
+     * issuer-signed element was disclosed.
+     */
+    private fun getNameSpaces(issuerSigned: DataItem): Map =
+        when (val nameSpaces = (issuerSigned as Map).getOrNull(NAME_SPACES)) {
+            null -> Map()
+            is Map -> nameSpaces
+            else -> throw RuntimeException("Invalid nameSpaces structure in mDoc")
+        }
+
     private fun getIssuerSignedData(decodedCredential: Map): Triple<Array, Map, Boolean> {
         if (decodedCredential.keys.contains(UnicodeString(DOCUMENTS))) {
             val documentElement = decodedCredential[DOCUMENTS][0] as Map
             val issuerSigned: DataItem = documentElement[ISSUER_SIGNED]
             val issuerAuth: Array = getIssuerAuth(issuerSigned)
-            val issuerSignedNamespaces: Map = (issuerSigned[NAME_SPACES]) as Map
-            return Triple(issuerAuth, issuerSignedNamespaces, false)
+            return Triple(issuerAuth, getNameSpaces(issuerSigned), false)
         }
 
         if (decodedCredential.keys.contains(UnicodeString(ISSUER_SIGNED))) {
             val issuerSigned: DataItem = decodedCredential[ISSUER_SIGNED]
             val issuerAuth: Array = getIssuerAuth(issuerSigned)
-            val issuerSignedNamespaces: Map = (issuerSigned[NAME_SPACES]) as Map
-            return Triple(issuerAuth, issuerSignedNamespaces, false)
+            return Triple(issuerAuth, getNameSpaces(issuerSigned), false)
         }
 
-        if (decodedCredential.keys.contains(UnicodeString(ISSUER_AUTH)) &&
-            decodedCredential.keys.contains(UnicodeString(NAME_SPACES))
-        ) {
+        if (decodedCredential.keys.contains(UnicodeString(ISSUER_AUTH))) {
             val issuerAuth: Array = getIssuerAuth(decodedCredential)
-            val issuerSignedNamespaces: Map = (decodedCredential[NAME_SPACES]) as Map
-            return Triple(issuerAuth, issuerSignedNamespaces, true)
+            return Triple(issuerAuth, getNameSpaces(decodedCredential), true)
         }
 
         throw RuntimeException("Invalid issuerSigned structure in mDoc")

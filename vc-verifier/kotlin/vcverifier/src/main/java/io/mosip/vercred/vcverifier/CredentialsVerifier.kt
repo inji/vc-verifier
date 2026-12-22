@@ -66,10 +66,7 @@ class CredentialsVerifier {
         )
     }
 
-    /**
-     * Runs [validate], then [verify], and maps their outcome to a [VerificationResult]. The same
-     * mapping is used for the issuer proof of an mdoc presentation, so both report the same codes.
-     */
+    /** Runs [validate], then [verify], and maps their outcome to a [VerificationResult]. */
     private fun runChecks(
         credentialFormat: CredentialFormat,
         validate: () -> ValidationStatus,
@@ -90,7 +87,7 @@ class CredentialsVerifier {
     }
 
     /** The failure for [validationStatus], or null when validation passed or only reported an expiry. */
-    internal fun validationFailure(validationStatus: ValidationStatus): VerificationResult? {
+    private fun validationFailure(validationStatus: ValidationStatus): VerificationResult? {
         if (validationStatus.validationMessage.isEmpty() ||
             validationStatus.validationErrorCode.contentEquals(ERROR_CODE_VC_EXPIRED)
         ) {
@@ -101,11 +98,11 @@ class CredentialsVerifier {
     }
 
     /** The result once verification passed; it keeps a soft validation warning such as ERR_VC_EXPIRED. */
-    internal fun verificationSuccess(validationStatus: ValidationStatus) =
+    private fun verificationSuccess(validationStatus: ValidationStatus) =
         VerificationResult(true, validationStatus.validationMessage, validationStatus.validationErrorCode)
 
     /** The failure for an [exception] thrown by verification, after validation produced [validationStatus]. */
-    internal fun verificationFailure(
+    private fun verificationFailure(
         exception: Exception,
         validationStatus: ValidationStatus,
         credentialFormat: CredentialFormat,

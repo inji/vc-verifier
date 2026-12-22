@@ -55,19 +55,19 @@ internal class DeviceSignedVerifier {
 
     /**
      * @param deviceSigned the document's `deviceSigned` map.
-     * @param rawDocType the encoded `docType`, as received.
-     * @param rawDeviceNameSpaces the encoded `deviceSigned.nameSpaces`, as received; null when missing.
+     * @param docType the document's `docType`.
+     * @param deviceNameSpacesBytes the encoded `deviceSigned.nameSpaces`, as received; null when missing.
      * @param mso the verified MSO of the document.
      * @param sessionTranscript the SessionTranscript of the flow, built by the caller.
      */
     fun verify(
         deviceSigned: Map,
-        rawDocType: ByteArray,
-        rawDeviceNameSpaces: ByteArray?,
+        docType: String,
+        deviceNameSpacesBytes: ByteArray?,
         mso: Map,
         sessionTranscript: Array,
     ): DeviceSignedResult = try {
-        val elements = verifyHolderProof(deviceSigned, rawDocType, rawDeviceNameSpaces, mso, sessionTranscript)
+        val elements = verifyHolderProof(deviceSigned, docType, deviceNameSpacesBytes, mso, sessionTranscript)
         DeviceSignedResult(VerificationResult(true, "", ""), elements)
     } catch (exception: ValidationException) {
         DeviceSignedResult(VerificationResult(false, exception.errorMessage, exception.errorCode))
@@ -76,8 +76,8 @@ internal class DeviceSignedVerifier {
     /** Each step throws [ValidationException] with its own error code. Returns the device-signed elements. */
     private fun verifyHolderProof(
         deviceSigned: Map,
-        rawDocType: ByteArray,
-        rawDeviceNameSpaces: ByteArray?,
+        docType: String,
+        deviceNameSpacesBytes: ByteArray?,
         mso: Map,
         sessionTranscript: Array,
     ): DataElements {
@@ -90,13 +90,13 @@ internal class DeviceSignedVerifier {
         val deviceSignature: DataItem = deviceAuth.get(UnicodeString(DEVICE_AUTH_SIGNATURE))
 
         // c. DeviceAuthenticationBytes from the SessionTranscript and the as-received device nameSpaces
-        if (rawDeviceNameSpaces == null) throw invalidDeviceNameSpaces()
-        val deviceNameSpaces = parseDeviceNameSpaces(deviceSigned, rawDeviceNameSpaces)
+        if (deviceNameSpacesBytes == null) throw invalidDeviceNameSpaces()
+        val deviceNameSpaces = parseDeviceNameSpaces(deviceSigned, deviceNameSpacesBytes)
         validateDeviceSignatureStructure(deviceSignature)
         val deviceAuthenticationBytes = MdocSessionTranscript.deviceAuthenticationBytes(
             sessionTranscript,
-            rawDocType,
-            rawDeviceNameSpaces,
+            docType,
+            deviceNameSpacesBytes,
         )
 
         // d. deviceSignature verifies with deviceKey
@@ -132,13 +132,13 @@ internal class DeviceSignedVerifier {
      * `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces),
      * DeviceNameSpaces = { * NameSpace => { + DataElementIdentifier => DataElementValue } }.
      */
-    private fun parseDeviceNameSpaces(deviceSigned: Map, rawDeviceNameSpaces: ByteArray): DataElements {
+    private fun parseDeviceNameSpaces(deviceSigned: Map, deviceNameSpacesBytes: ByteArray): DataElements {
         val tagged = deviceSigned.getOrNull(DEVICE_SIGNED_NAME_SPACES) as? ByteString
         if (tagged == null || tagged.tag?.value != TAG_ENCODED_CBOR) {
             throw invalidDeviceNameSpaces()
         }
         // The as-received bytes (which are signed over) must be the item that is parsed (and returned).
-        val rawItem = decodeSingleOrNull(rawDeviceNameSpaces, rejectDuplicateKeys = false) as? ByteString
+        val rawItem = decodeSingleOrNull(deviceNameSpacesBytes, rejectDuplicateKeys = false) as? ByteString
         if (rawItem == null || !rawItem.bytes.contentEquals(tagged.bytes)) {
             throw invalidDeviceNameSpaces()
         }

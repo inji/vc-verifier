@@ -33,7 +33,6 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIA
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_PROOF_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocSessionTranscript
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationResultWithCredentialStatus
@@ -699,7 +698,7 @@ class PresentationVerifier {
             jwkThumbprint = jwkThumbprint,
             responseUri = responseUri,
         )
-        return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
+        return MsoMdocPresentationVerifier(mdocStrictProfile)
             .verify(deviceResponse, sessionTranscript)
     }
 
@@ -726,7 +725,7 @@ class PresentationVerifier {
             jwkThumbprint = jwkThumbprint,
             responseUri = responseUri,
         )
-        return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
+        return MsoMdocPresentationVerifier(mdocStrictProfile)
             .verifyAndGetCredentialStatus(deviceResponse, sessionTranscript, statusPurposeList)
     }
 }

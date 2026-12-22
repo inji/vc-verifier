@@ -405,6 +405,25 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
+    fun `issuerSigned with empty nameSpaces passes with no issuer-signed claims`() {
+        val issuerSigned = decodeMap(generator.issuerSigned(deviceKey))
+        issuerSigned.put(UnicodeString("nameSpaces"), CborMap())
+
+        val result = verify(generator.deviceResponse(listOf(document(generator.encode(issuerSigned)))))
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+        assertTrue(result.documentResults.single().issuerSignedClaims.isEmpty())
+    }
+
+    @Test
+    fun `issuerSigned whose nameSpaces is not a map is rejected`() {
+        val issuerSigned = decodeMap(generator.issuerSigned(deviceKey))
+        issuerSigned.put(UnicodeString("nameSpaces"), UnsignedInteger(0))
+
+        assertInvalidIssuerSigned(generator.encode(issuerSigned))
+    }
+
+    @Test
     fun `indefinite-length issuerSigned is rejected`() {
         val definite = generator.issuerSigned(deviceKey)
         assertEquals(0xa2.toByte(), definite[0])

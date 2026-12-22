@@ -42,10 +42,6 @@ internal object MsoMdocNameSpacesRawBytes {
         return documentsRaw ?: issuerSignedRaw ?: latestRaw ?: emptyMap()
     }
 
-    /** [extract] for a bare `IssuerSigned` map; nothing else is looked for. */
-    fun extractFromIssuerSigned(issuerSignedCbor: ByteArray): Map<String, List<ByteArray>> =
-        readIssuerSignedNameSpaces(CborByteScanner(issuerSignedCbor), strict = true)
-
     private fun readDocumentsNameSpaces(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val arraySize = scanner.readArraySize()
         if (arraySize == 0) {
@@ -77,11 +73,7 @@ internal object MsoMdocNameSpacesRawBytes {
         return result
     }
 
-    /** @param strict rejects a repeated namespace too (see [readNameSpacesMap]). */
-    private fun readIssuerSignedNameSpaces(
-        scanner: CborByteScanner,
-        strict: Boolean = false,
-    ): Map<String, List<ByteArray>> {
+    private fun readIssuerSignedNameSpaces(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val mapSize = scanner.readMapSize()
         var result: Map<String, List<ByteArray>> = emptyMap()
         // The decoder keeps one of two repeated keys, so the raw capture rejects them.
@@ -96,7 +88,7 @@ internal object MsoMdocNameSpacesRawBytes {
             val key = scanner.readTextString()
             require(seen.add(key)) { "Duplicate IssuerSigned key '$key'" }
             if (key == NAME_SPACES) {
-                result = readNameSpacesMap(scanner, rejectDuplicateNamespaces = strict)
+                result = readNameSpacesMap(scanner)
             } else {
                 scanner.skipItem()
             }
@@ -104,14 +96,8 @@ internal object MsoMdocNameSpacesRawBytes {
         return result
     }
 
-    /**
-     * @param rejectDuplicateNamespaces true for a bare `IssuerSigned` (presentations); the credential
-     *   shapes keep the last of two repeated namespaces, like cbor-java.
-     */
-    private fun readNameSpacesMap(
-        scanner: CborByteScanner,
-        rejectDuplicateNamespaces: Boolean = false,
-    ): Map<String, List<ByteArray>> {
+    /** A repeated namespace keeps the last one, like cbor-java. */
+    private fun readNameSpacesMap(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val mapSize = scanner.readMapSize()
         val result = linkedMapOf<String, List<ByteArray>>()
         repeat(mapSize) {
@@ -122,9 +108,6 @@ internal object MsoMdocNameSpacesRawBytes {
                 return@repeat
             }
             val namespace = scanner.readTextString()
-            if (rejectDuplicateNamespaces) {
-                require(namespace !in result) { "Duplicate namespace '$namespace'" }
-            }
             val arraySize = scanner.readArraySize()
             // Never size from untrusted input alone: each item takes at least one byte.
             val items = ArrayList<ByteArray>(minOf(arraySize, scanner.remaining()))
