@@ -55,7 +55,7 @@ Supported presentations:
 
 * `ldp_vc`: JSON-LD Verifiable Presentations. The verifier processes both the VP proof and each embedded VC.
 * `mso_mdoc`: an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0, verified with
-  `PresentationVerifier.verifyMsoMdocPresentation` (issuer proof and `deviceSignature` holder proof for every
+  `PresentationVerifier.verifyDeviceResponse` (issuer proof and `deviceSignature` holder proof for every
   document). See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md).
 * Support for presentations containing other VC formats (e.g., `vc+sd-jwt`,`cwt_vc` ) is planned for future
   versions.
@@ -893,8 +893,8 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | `verifyCredentials(...)` (Deprecated)                    | ❌          | ✔️                     | ❌            |
 | `PresentationVerifier.verify(presentation)`              | ✔️         | ✔️                     | ❌            |
 | `PresentationVerifier.verifyAndGetCredentialStatus(...)` | ✔️         | ✔️                     | ✔️           |
-| `PresentationVerifier.verifyMsoMdocPresentation(...)`    | ✔️         | ✔️ (issuer + holder)   | ❌            |
-| `PresentationVerifier.verifyMsoMdocPresentationAndGetCredentialStatus(...)` | ✔️ | ✔️ (issuer + holder) | ✔️ |
+| `PresentationVerifier.verifyDeviceResponse(...)`    | ✔️         | ✔️ (issuer + holder)   | ❌            |
+| `PresentationVerifier.verifyDeviceResponseAndGetCredentialStatus(...)` | ✔️ | ✔️ (issuer + holder) | ✔️ |
 
 ## Public Key Extraction
 

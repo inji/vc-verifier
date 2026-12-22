@@ -51,20 +51,20 @@ private val ISSUER_SIGNED_KEYS = setOf<DataItem>(
 )
 
 /**
- * Verifies an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0 (one `vp_token` entry for
- * an `mso_mdoc` DCQL query), against the verifier's own SessionTranscript.
+ * Verifies an ISO 18013-5 `DeviceResponse` (for example one OpenID4VP 1.0 `vp_token` entry for an
+ * `mso_mdoc` DCQL query) against a SessionTranscript built by the caller, so it does not depend
+ * on the presentation flow.
  *
  * DeviceResponse:
- * 1. Decode base64url, then CBOR.
- * 2. Validate `version`.
- * 3. Validate `status`.
- * 4. Validate that `documents` is present and not empty.
+ * 1. Parse: base64url, then CBOR.
+ * 2. Validate `version` (1.x).
+ * 3. Validate `status` (0) and that `documents` is a non-empty array.
  *
  * Then, for each document (a failed document does not stop the others):
- * 5. Validate `issuerSigned`, with the same checks as an `mso_mdoc` credential.
- * 6. Validate that `docType` equals the MSO `docType`.
- * 7. Validate `deviceSigned` (the holder proof), see [DeviceSignedVerifier].
- * 8. Return the result of the document, with its claims.
+ * 4. Verify `issuerSigned`, with the same checks as an `mso_mdoc` credential.
+ * 5. Validate that the Document `docType` equals the MSO `docType`.
+ * 6. Verify `deviceSigned` (the holder proof), see [DeviceSignedVerifier].
+ * 7. Return the result and the claims of the document.
  */
 internal class MsoMdocPresentationVerifier(
     private val options: MsoMdocVerificationOptions = MsoMdocVerificationOptions(),
@@ -73,6 +73,32 @@ internal class MsoMdocPresentationVerifier(
     private val credentialsVerifier = CredentialsVerifier()
     private val mdocCredential = MsoMdocVerifiableCredential(options)
     private val deviceSignedVerifier = DeviceSignedVerifier()
+
+    /**
+     * @param documents the documents with their as-received bytes; empty when `documents` is missing,
+     *   null when it is not an array or its bytes could not be captured.
+     */
+    private class ParsedDeviceResponse(
+        val cbor: Map,
+        val documents: List<ParsedDocument>?,
+        val documentErrors: List<MsoMdocDocumentError>,
+    )
+
+    /** One `Document`, with the as-received bytes of its hashed and signed parts. */
+    private class ParsedDocument(
+        val raw: RawDocument,
+        val docType: String?,
+        val issuerSigned: Map?,
+        val deviceSigned: Map?,
+        val elementErrors: ElementErrors,
+    )
+
+    /** The issuer proof; when it passed, also the parsed credential and its digest-checked items. */
+    private class IssuerSignedResult(
+        val result: VerificationResult,
+        val credentialData: MsoMdocCredentialData? = null,
+        val items: List<DecodedIssuerSignedItem> = emptyList(),
+    )
 
     /** The result of one document, with its parsed credential when it verified (for the status check). */
     private class DocumentOutcome(
@@ -84,13 +110,6 @@ internal class MsoMdocPresentationVerifier(
         val result: VerificationResult,
         val documents: List<DocumentOutcome> = emptyList(),
         val documentErrors: List<MsoMdocDocumentError> = emptyList(),
-    )
-
-    /** The issuer proof; when it passed, also the parsed credential and its digest-checked items. */
-    private class IssuerSignedOutcome(
-        val result: VerificationResult,
-        val credentialData: MsoMdocCredentialData? = null,
-        val items: List<DecodedIssuerSignedItem> = emptyList(),
     )
 
     fun verify(deviceResponse: String, sessionTranscript: Array): MsoMdocPresentationVerificationResult {
@@ -124,47 +143,47 @@ internal class MsoMdocPresentationVerifier(
     }
 
     private fun verifyDeviceResponse(deviceResponse: String, sessionTranscript: Array): PresentationOutcome {
-        val response: Map
-        val documents: List<DataItem>
-        val rawDocuments: List<RawDocument>
+        val response: ParsedDeviceResponse
         try {
-            // 1. Decode base64url -> CBOR
-            val bytes = decodeBase64Url(deviceResponse)
-            response = decodeCbor(bytes)
-            // 2. version
-            validateVersion(response)
-            // 3. status
-            validateStatus(response)
-            // 4. documents: parsed, and their as-received bytes captured for the digest and signature checks
-            documents = parseDocuments(response)
-            rawDocuments = parseRawDocuments(bytes)
-            validateRawDocumentCount(rawDocuments, documents)
+            response = parseDeviceResponse(deviceResponse)      // 1. base64url -> CBOR
+            validateVersion(response)                           // 2. version = 1.x
+            validateStatus(response)                            // 3a. status = 0
+            validateDocumentsArray(response)                    // 3b. documents is an array
         } catch (exception: ValidationException) {
             logger.warning("DeviceResponse rejected: ${exception.errorMessage}")
             return PresentationOutcome(exception.toResult())
         }
-        val documentErrors = parseDocumentErrors(response)
-        if (documents.isEmpty()) {
+        val documents = response.documents.orEmpty()
+        if (documents.isEmpty()) {                              // 3b. ... and not empty
             logger.warning("DeviceResponse rejected: $ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS")
             val noDocuments = VerificationResult(
                 false,
                 ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS,
                 ERROR_CODE_DEVICE_RESPONSE_STATUS
             )
-            return PresentationOutcome(noDocuments, documentErrors = documentErrors)
+            // documentErrors says why the wallet returned no document.
+            return PresentationOutcome(noDocuments, documentErrors = response.documentErrors)
         }
 
-        // 5 - 8. Each document; one that fails, even unexpectedly, does not stop the others.
+        // 4 - 7, for each document; one that fails, even unexpectedly, does not stop the others.
         val documentOutcomes = mutableListOf<DocumentOutcome>()
-        for (index in documents.indices) {
+        for ((index, document) in documents.withIndex()) {
             val outcome = try {
-                verifyDocument(index, documents[index], rawDocuments[index], sessionTranscript)
+                verifyDocument(index, document, sessionTranscript)
             } catch (exception: Exception) {
-                unexpectedDocumentFailure(index, documents[index], exception)
+                unexpectedDocumentFailure(index, document, exception)
             }
             documentOutcomes.add(outcome)
         }
-        return PresentationOutcome(overallResult(documentOutcomes), documentOutcomes, documentErrors)
+        return PresentationOutcome(overallResult(documentOutcomes), documentOutcomes, response.documentErrors)
+    }
+
+    // 1. Parsing: no validation rules beyond what is needed to read the bytes.
+
+    private fun parseDeviceResponse(deviceResponse: String): ParsedDeviceResponse {
+        val bytes = decodeBase64Url(deviceResponse)
+        val cbor = decodeCbor(bytes)
+        return ParsedDeviceResponse(cbor, parseDocuments(cbor, bytes), parseDocumentErrors(cbor))
     }
 
     private fun decodeBase64Url(deviceResponse: String): ByteArray = try {
@@ -182,15 +201,84 @@ internal class MsoMdocPresentationVerifier(
         return decoded as? Map ?: throw invalidDeviceResponse("not a single CBOR map")
     }
 
-    private fun validateVersion(response: Map) {
-        val version = (response.getOrNull(DEVICE_RESPONSE_VERSION) as? UnicodeString)?.string
+    /** Pairs every decoded document with its own as-received bytes; see [ParsedDeviceResponse.documents]. */
+    private fun parseDocuments(cbor: Map, bytes: ByteArray): List<ParsedDocument>? {
+        val documents = when (val item = cbor.getOrNull(DEVICE_RESPONSE_DOCUMENTS)) {
+            null -> emptyList()
+            is Array -> item.dataItems
+            else -> {
+                logger.warning("Invalid DeviceResponse: documents is not an array")
+                return null
+            }
+        }
+        val rawDocuments = try {
+            DeviceResponseRawBytes.extract(bytes)
+        } catch (exception: Exception) {
+            logger.warning("Invalid DeviceResponse: raw capture failed: ${exception.message}")
+            return null
+        }
+        if (rawDocuments.size != documents.size) {
+            logger.warning("Invalid DeviceResponse: raw capture found ${rawDocuments.size} of ${documents.size} documents")
+            return null
+        }
+        return documents.zip(rawDocuments) { document, raw -> parseDocument(document, raw) }
+    }
+
+    private fun parseDocument(document: DataItem, raw: RawDocument) = ParsedDocument(
+        raw = raw,
+        docType = (document.getOrNull(DOCUMENT_DOC_TYPE) as? UnicodeString)?.string,
+        issuerSigned = document.getOrNull(DOCUMENT_ISSUER_SIGNED) as? Map,
+        deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map,
+        elementErrors = parseElementErrors(document),
+    )
+
+    /**
+     * `documentErrors` = [+ { DocType => ErrorCode }]: the documents the wallet could not return.
+     * Unsigned and informational, so malformed entries are skipped rather than failing the response.
+     */
+    private fun parseDocumentErrors(cbor: Map): List<MsoMdocDocumentError> {
+        val entries = (cbor.getOrNull(DEVICE_RESPONSE_DOCUMENT_ERRORS) as? Array)?.dataItems.orEmpty()
+        val documentErrors = mutableListOf<MsoMdocDocumentError>()
+        for (entry in entries.filterIsInstance<Map>()) {
+            for ((docType, code) in parseErrorCodes(entry)) {
+                documentErrors.add(MsoMdocDocumentError(docType, code))
+            }
+        }
+        return documentErrors
+    }
+
+    /** `Document.errors` = { + NameSpace => { + DataElementIdentifier => ErrorCode } }; see [parseDocumentErrors]. */
+    private fun parseElementErrors(document: DataItem): ElementErrors {
+        val errors = document.getOrNull(DOCUMENT_ERRORS) as? Map ?: return emptyMap()
+        val elementErrors = linkedMapOf<String, kotlin.collections.Map<String, Long>>()
+        for (namespace in errors.keys.filterIsInstance<UnicodeString>()) {
+            val namespaceErrors = errors.get(namespace) as? Map ?: continue
+            val codes = parseErrorCodes(namespaceErrors)
+            if (codes.isNotEmpty()) elementErrors[namespace.string] = codes
+        }
+        return elementErrors
+    }
+
+    private fun parseErrorCodes(errors: Map): kotlin.collections.Map<String, Long> {
+        val codes = linkedMapOf<String, Long>()
+        for (key in errors.keys.filterIsInstance<UnicodeString>()) {
+            val code = errors.get(key).toLongOrNull() ?: continue
+            codes[key.string] = code
+        }
+        return codes
+    }
+
+    // 2 - 3. DeviceResponse validation.
+
+    private fun validateVersion(response: ParsedDeviceResponse) {
+        val version = (response.cbor.getOrNull(DEVICE_RESPONSE_VERSION) as? UnicodeString)?.string
         if (version == null || !MDOC_VERSION_PATTERN.matches(version)) {
             throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION, ERROR_CODE_INVALID_DEVICE_RESPONSE)
         }
     }
 
-    private fun validateStatus(response: Map) {
-        val status = response.getOrNull(DEVICE_RESPONSE_STATUS) as? UnsignedInteger
+    private fun validateStatus(response: ParsedDeviceResponse) {
+        val status = response.cbor.getOrNull(DEVICE_RESPONSE_STATUS) as? UnsignedInteger
             ?: throw invalidDeviceResponse("status is missing or not an unsigned integer")
         if (status.value != BigInteger.valueOf(DEVICE_RESPONSE_STATUS_OK)) {
             logger.warning("DeviceResponse status is ${status.value}")
@@ -198,120 +286,82 @@ internal class MsoMdocPresentationVerifier(
         }
     }
 
-    /** A missing `documents` is an empty list here; it is rejected after `documentErrors` is read. */
-    private fun parseDocuments(response: Map): List<DataItem> =
-        when (val documents = response.getOrNull(DEVICE_RESPONSE_DOCUMENTS)) {
-            null -> emptyList()
-            is Array -> documents.dataItems
-            else -> throw invalidDeviceResponse("documents is not an array")
-        }
-
-    private fun parseRawDocuments(deviceResponseBytes: ByteArray): List<RawDocument> = try {
-        DeviceResponseRawBytes.extract(deviceResponseBytes)
-    } catch (exception: Exception) {
-        throw invalidDeviceResponse("raw capture failed: ${exception.message}")
-    }
-
-    private fun validateRawDocumentCount(rawDocuments: List<RawDocument>, documents: List<DataItem>) {
-        if (rawDocuments.size != documents.size) {
-            throw invalidDeviceResponse("raw capture found ${rawDocuments.size} of ${documents.size} documents")
+    private fun validateDocumentsArray(response: ParsedDeviceResponse) {
+        if (response.documents == null) {
+            throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_RESPONSE, ERROR_CODE_INVALID_DEVICE_RESPONSE)
         }
     }
 
-    /** Steps 5 to 8 for one document. */
-    private fun verifyDocument(
-        index: Int,
-        document: DataItem,
-        raw: RawDocument,
-        sessionTranscript: Array,
-    ): DocumentOutcome {
-        val docType = parseDocType(document)
-        val elementErrors = parseElementErrors(document)
-        val issuerSigned = document.getOrNull(DOCUMENT_ISSUER_SIGNED) as? Map
-        val deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map
-        if (docType == null || issuerSigned == null || deviceSigned == null ||
-            raw.docType == null || raw.issuerSigned == null
-        ) {
+    // 4 - 7. One document.
+
+    private fun verifyDocument(index: Int, document: ParsedDocument, sessionTranscript: Array): DocumentOutcome {
+        // docType, issuerSigned and deviceSigned are present
+        val docType = document.docType
+        val issuerSigned = document.issuerSigned
+        val deviceSigned = document.deviceSigned
+        val rawDocType = document.raw.docType
+        val rawIssuerSigned = document.raw.issuerSigned
+        if (docType == null || issuerSigned == null || deviceSigned == null || rawDocType == null || rawIssuerSigned == null) {
             logger.warning("Document $index is malformed")
             val malformed = VerificationResult(false, ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-            return failedDocument(docType, elementErrors, malformed, issuerProof = null, holderProof = null)
+            return failedDocument(document, malformed, issuerProof = null, holderProof = null)
         }
 
-        // 5. issuerSigned: the same checks as an mso_mdoc credential
-        val issuer = verifyIssuerSigned(issuerSigned, raw.issuerSigned)
-        val issuerProof = issuer.result
+        // 4. issuerSigned: the same checks as an mso_mdoc credential
+        val issuer = verifyIssuerSigned(issuerSigned, rawIssuerSigned)
         val credentialData = issuer.credentialData
-        if (!issuerProof.verificationStatus || credentialData == null) {
-            logger.warning("Document $index issuer proof failed: ${issuerProof.verificationErrorCode}")
-            return failedDocument(docType, elementErrors, issuerProof, issuerProof, holderProof = null)
+        if (!issuer.result.verificationStatus || credentialData == null) {
+            logger.warning("Document $index issuer proof failed: ${issuer.result.verificationErrorCode}")
+            return failedDocument(document, issuer.result, issuer.result, holderProof = null)
         }
 
-        // 6. docType = MSO docType
+        // 5. Document docType = MSO docType
         if (!docTypeMatchesMso(docType, credentialData.mso)) {
             logger.warning("Document $index docType does not match the MSO docType")
             val mismatch = VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE)
-            return failedDocument(docType, elementErrors, mismatch, mismatch, holderProof = null)
+            return failedDocument(document, mismatch, mismatch, holderProof = null)
         }
 
-        // 7. deviceSigned: the holder proof, now that the MSO (and so its deviceKey) is trusted
-        val deviceSignedElements = try {
-            deviceSignedVerifier.verify(
-                deviceSigned,
-                raw.docType,
-                raw.deviceNameSpaces,
-                credentialData.mso,
-                sessionTranscript
-            )
-        } catch (exception: ValidationException) {
-            logger.warning("Document $index holder proof failed: ${exception.errorCode}")
-            val holderFailure = exception.toResult()
-            return failedDocument(docType, elementErrors, holderFailure, issuerProof, holderFailure)
-        }
-        val holderProof = VerificationResult(true, "", "")
-
-        // 8. The result, with the claims; a value that cannot be returned fails the document with its own code.
-        val issuerSignedClaims: Claims
-        val deviceSignedClaims: Claims
-        try {
-            issuerSignedClaims = issuerSignedClaims(issuer.items)
-            deviceSignedClaims = deviceSignedClaims(deviceSignedElements)
-        } catch (exception: ValidationException) {
-            logger.warning("Document $index has an element value that cannot be returned")
-            return failedDocument(docType, elementErrors, exception.toResult(), issuerProof, holderProof)
-        }
-        val result = MsoMdocDocumentVerificationResult(
-            docType = docType,
-            verificationResult = issuerProof,
-            issuerProofResult = issuerProof,
-            holderProofResult = holderProof,
-            issuerSignedClaims = issuerSignedClaims,
-            deviceSignedClaims = deviceSignedClaims,
-            elementErrors = elementErrors,
+        // 6. deviceSigned: the holder proof, now that the MSO (and so its deviceKey) is trusted
+        val holder = deviceSignedVerifier.verify(
+            deviceSigned,
+            rawDocType,
+            document.raw.deviceNameSpaces,
+            credentialData.mso,
+            sessionTranscript
         )
-        return DocumentOutcome(result, credentialData)
+        if (!holder.result.verificationStatus) {
+            logger.warning("Document $index holder proof failed: ${holder.result.verificationErrorCode}")
+            return failedDocument(document, holder.result, issuer.result, holder.result)
+        }
+
+        // 7. The result and the claims
+        return toDocumentResult(index, document, docType, issuer, holder, credentialData)
     }
 
     /**
-     * The mso_mdoc credential checks on `issuerSigned`. It is parsed strictly, once, before the checks:
-     * a parse failure is the result; otherwise validation and verification both run on the parsed data.
+     * Step 4. `issuerSigned` is parsed strictly, once; a parse failure is the result. Otherwise it is
+     * validated and verified as an mso_mdoc credential, with the same result codes as
+     * [CredentialsVerifier.verify].
      */
-    private fun verifyIssuerSigned(issuerSigned: Map, rawIssuerSigned: ByteArray): IssuerSignedOutcome {
+    private fun verifyIssuerSigned(issuerSigned: Map, rawIssuerSigned: ByteArray): IssuerSignedResult {
         val credentialData = try {
             parseIssuerSigned(issuerSigned, rawIssuerSigned)
         } catch (exception: Exception) {
-            val status = mdocCredential.validationStatusOf(exception)
-            return IssuerSignedOutcome(VerificationResult(false, status.validationMessage, status.validationErrorCode))
+            return IssuerSignedResult(validationStatusToResult(mdocCredential.validationStatusOf(exception)))
         }
-        var items = emptyList<DecodedIssuerSignedItem>()
-        val result = credentialsVerifier.runChecks(
-            CredentialFormat.MSO_MDOC,
-            validate = { validateIssuerSigned(credentialData) },
-            verify = {
-                items = MsoMdocVerifier(options).verify(credentialData)
-                true
-            },
-        )
-        return IssuerSignedOutcome(result, credentialData, items)
+
+        val validationStatus = validateIssuerSigned(credentialData)
+        val validationFailure = credentialsVerifier.validationFailure(validationStatus)
+        if (validationFailure != null) return IssuerSignedResult(validationFailure)
+
+        val items = try {
+            MsoMdocVerifier(options).verify(credentialData)
+        } catch (exception: Exception) {
+            val failure = credentialsVerifier.verificationFailure(exception, validationStatus, CredentialFormat.MSO_MDOC)
+            return IssuerSignedResult(failure)
+        }
+        return IssuerSignedResult(credentialsVerifier.verificationSuccess(validationStatus), credentialData, items)
     }
 
     /**
@@ -338,6 +388,36 @@ internal class MsoMdocPresentationVerifier(
     private fun docTypeMatchesMso(docType: String, mso: Map): Boolean =
         (mso.getOrNull(DOCUMENT_DOC_TYPE) as? UnicodeString)?.string == docType
 
+    /** Step 7. A claim value that cannot be returned fails the document with its own code. */
+    private fun toDocumentResult(
+        index: Int,
+        document: ParsedDocument,
+        docType: String,
+        issuer: IssuerSignedResult,
+        holder: DeviceSignedResult,
+        credentialData: MsoMdocCredentialData,
+    ): DocumentOutcome {
+        val issuerSignedClaims: Claims
+        val deviceSignedClaims: Claims
+        try {
+            issuerSignedClaims = issuerSignedClaims(issuer.items)
+            deviceSignedClaims = deviceSignedClaims(holder.elements)
+        } catch (exception: ValidationException) {
+            logger.warning("Document $index has an element value that cannot be returned")
+            return failedDocument(document, exception.toResult(), issuer.result, holder.result)
+        }
+        val result = MsoMdocDocumentVerificationResult(
+            docType = docType,
+            verificationResult = issuer.result,
+            issuerProofResult = issuer.result,
+            holderProofResult = holder.result,
+            issuerSignedClaims = issuerSignedClaims,
+            deviceSignedClaims = deviceSignedClaims,
+            elementErrors = document.elementErrors,
+        )
+        return DocumentOutcome(result, credentialData)
+    }
+
     private fun issuerSignedClaims(items: List<DecodedIssuerSignedItem>): Claims {
         val claims = linkedMapOf<String, MutableMap<String, Any?>>()
         for (item in items) {
@@ -359,68 +439,35 @@ internal class MsoMdocPresentationVerifier(
         return claims
     }
 
-    private fun parseDocType(document: DataItem): String? =
-        (document.getOrNull(DOCUMENT_DOC_TYPE) as? UnicodeString)?.string
-
-    /**
-     * `documentErrors` = [+ { DocType => ErrorCode }]: the documents the wallet could not return.
-     * Unsigned and informational, so malformed entries are skipped rather than failing the response.
-     */
-    private fun parseDocumentErrors(response: Map): List<MsoMdocDocumentError> {
-        val entries = (response.getOrNull(DEVICE_RESPONSE_DOCUMENT_ERRORS) as? Array)?.dataItems.orEmpty()
-        val documentErrors = mutableListOf<MsoMdocDocumentError>()
-        for (entry in entries.filterIsInstance<Map>()) {
-            for ((docType, code) in parseErrorCodes(entry)) {
-                documentErrors.add(MsoMdocDocumentError(docType, code))
-            }
-        }
-        return documentErrors
-    }
-
-    /** `Document.errors` = { + NameSpace => { + DataElementIdentifier => ErrorCode } }; see [parseDocumentErrors]. */
-    private fun parseElementErrors(document: DataItem): ElementErrors {
-        val errors = document.getOrNull(DOCUMENT_ERRORS) as? Map ?: return emptyMap()
-        val elementErrors = linkedMapOf<String, kotlin.collections.Map<String, Long>>()
-        for (namespace in errors.keys.filterIsInstance<UnicodeString>()) {
-            val codes = (errors.get(namespace) as? Map)?.let(::parseErrorCodes).orEmpty()
-            if (codes.isNotEmpty()) elementErrors[namespace.string] = codes
-        }
-        return elementErrors
-    }
-
-    private fun parseErrorCodes(errors: Map): kotlin.collections.Map<String, Long> {
-        val codes = linkedMapOf<String, Long>()
-        for (key in errors.keys.filterIsInstance<UnicodeString>()) {
-            val code = errors.get(key).toLongOrNull() ?: continue
-            codes[key.string] = code
-        }
-        return codes
-    }
-
     private fun failedDocument(
-        docType: String?,
-        elementErrors: ElementErrors,
+        document: ParsedDocument,
         result: VerificationResult,
         issuerProof: VerificationResult?,
         holderProof: VerificationResult?,
     ) = DocumentOutcome(
-        MsoMdocDocumentVerificationResult(docType, result, issuerProof, holderProof, elementErrors = elementErrors)
+        MsoMdocDocumentVerificationResult(
+            document.docType,
+            result,
+            issuerProof,
+            holderProof,
+            elementErrors = document.elementErrors
+        )
     )
 
-    private fun unexpectedDocumentFailure(index: Int, document: DataItem, exception: Exception): DocumentOutcome {
+    private fun unexpectedDocumentFailure(index: Int, document: ParsedDocument, exception: Exception): DocumentOutcome {
         logger.log(Level.WARNING, "Document $index could not be verified", exception)
         val failure = (exception as? ValidationException)?.toResult() ?: VerificationResult(
             false,
             "$EXCEPTION_DURING_VERIFICATION${exception.message}",
             ERROR_CODE_VERIFICATION_FAILED
         )
-        val elementErrors = runCatching { parseElementErrors(document) }.getOrDefault(emptyMap())
-        return failedDocument(parseDocType(document), elementErrors, failure, issuerProof = null, holderProof = null)
+        return failedDocument(document, failure, issuerProof = null, holderProof = null)
     }
 
     private fun overallResult(documents: List<DocumentOutcome>): VerificationResult {
         val results = documents.map { it.result.verificationResult }
-        results.firstOrNull { !it.verificationStatus }?.let { return it }
+        val firstFailure = results.firstOrNull { !it.verificationStatus }
+        if (firstFailure != null) return firstFailure
         // All verified; surface a soft warning such as ERR_VC_EXPIRED if any document has one.
         return results.firstOrNull { it.verificationErrorCode.isNotEmpty() } ?: VerificationResult(true, "", "")
     }
@@ -429,6 +476,9 @@ internal class MsoMdocPresentationVerifier(
         logger.warning("Invalid DeviceResponse: $detail")
         return ValidationException(ERROR_MESSAGE_INVALID_DEVICE_RESPONSE, ERROR_CODE_INVALID_DEVICE_RESPONSE)
     }
+
+    private fun validationStatusToResult(status: ValidationStatus) =
+        VerificationResult(false, status.validationMessage, status.validationErrorCode)
 
     private fun ValidationException.toResult() = VerificationResult(false, errorMessage, errorCode)
 }

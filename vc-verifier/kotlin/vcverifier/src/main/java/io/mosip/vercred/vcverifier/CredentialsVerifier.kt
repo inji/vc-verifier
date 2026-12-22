@@ -67,58 +67,66 @@ class CredentialsVerifier {
     }
 
     /**
-     * Runs [validate], then [verify], and maps their outcome to a [VerificationResult]. Also used for
-     * the issuer proof of an mdoc presentation, so both report the same codes.
+     * Runs [validate], then [verify], and maps their outcome to a [VerificationResult]. The same
+     * mapping is used for the issuer proof of an mdoc presentation, so both report the same codes.
      */
-    internal fun runChecks(
+    private fun runChecks(
         credentialFormat: CredentialFormat,
         validate: () -> ValidationStatus,
         verify: () -> Boolean,
     ): VerificationResult {
         val validationStatus = validate()
-        if (validationStatus.validationMessage.isNotEmpty() && !validationStatus.validationErrorCode.contentEquals(
-                ERROR_CODE_VC_EXPIRED
-            )
-        ) {
-            logger.warning("Credential validation failed")
-            return VerificationResult(
-                false,
-                validationStatus.validationMessage,
-                validationStatus.validationErrorCode
-            )
-        }
+        validationFailure(validationStatus)?.let { return it }
         return try {
-            val verifySignatureStatus = verify()
-            if (verifySignatureStatus) {
-                return VerificationResult(
-                    true,
-                    validationStatus.validationMessage,
-                    validationStatus.validationErrorCode
-                )
+            if (verify()) {
+                verificationSuccess(validationStatus)
+            } else {
+                logger.warning("Credential verification failed")
+                VerificationResult(false, ERROR_MESSAGE_VERIFICATION_FAILED, ERROR_CODE_VERIFICATION_FAILED)
             }
-            logger.warning("Credential verification failed")
-            return VerificationResult(
-                false,
-                ERROR_MESSAGE_VERIFICATION_FAILED,
-                ERROR_CODE_VERIFICATION_FAILED
-            )
-
-        } catch (e: ValidationException) {
-            VerificationResult(false, e.errorMessage, e.errorCode)
-        } catch (e: LikelyTamperedException) {
-            // Must not fall into the generic catch, which would reuse the validation code
-            // (e.g. an expired + tampered mDL would otherwise report ERR_VC_EXPIRED).
-            VerificationResult(false, e.errorMessage, e.errorCode)
-        } catch (e: SignatureVerificationException) {
-            // An expired credential with a bad signature must not report ERR_VC_EXPIRED
-            VerificationResult(false, "$EXCEPTION_DURING_VERIFICATION${e.message}", ERROR_CODE_VERIFICATION_FAILED)
         } catch (e: Exception) {
+            verificationFailure(e, validationStatus, credentialFormat)
+        }
+    }
+
+    /** The failure for [validationStatus], or null when validation passed or only reported an expiry. */
+    internal fun validationFailure(validationStatus: ValidationStatus): VerificationResult? {
+        if (validationStatus.validationMessage.isEmpty() ||
+            validationStatus.validationErrorCode.contentEquals(ERROR_CODE_VC_EXPIRED)
+        ) {
+            return null
+        }
+        logger.warning("Credential validation failed")
+        return VerificationResult(false, validationStatus.validationMessage, validationStatus.validationErrorCode)
+    }
+
+    /** The result once verification passed; it keeps a soft validation warning such as ERR_VC_EXPIRED. */
+    internal fun verificationSuccess(validationStatus: ValidationStatus) =
+        VerificationResult(true, validationStatus.validationMessage, validationStatus.validationErrorCode)
+
+    /** The failure for an [exception] thrown by verification, after validation produced [validationStatus]. */
+    internal fun verificationFailure(
+        exception: Exception,
+        validationStatus: ValidationStatus,
+        credentialFormat: CredentialFormat,
+    ): VerificationResult = when (exception) {
+        is ValidationException -> VerificationResult(false, exception.errorMessage, exception.errorCode)
+        // Must not fall into the generic branch, which would reuse the validation code
+        // (e.g. an expired + tampered mDL would otherwise report ERR_VC_EXPIRED).
+        is LikelyTamperedException -> VerificationResult(false, exception.errorMessage, exception.errorCode)
+        // An expired credential with a bad signature must not report ERR_VC_EXPIRED
+        is SignatureVerificationException -> VerificationResult(
+            false,
+            "$EXCEPTION_DURING_VERIFICATION${exception.message}",
+            ERROR_CODE_VERIFICATION_FAILED
+        )
+        else -> {
             // mso_mdoc: an expired mDL that fails verification must not report ERR_VC_EXPIRED.
             logger.warning("Credential verification failed")
             val errorCode = validationStatus.validationErrorCode
                 .takeIf { !it.isNullOrEmpty() && credentialFormat != CredentialFormat.MSO_MDOC }
                 ?: ERROR_CODE_VERIFICATION_FAILED
-            VerificationResult(false, "$EXCEPTION_DURING_VERIFICATION${e.message}", errorCode)
+            VerificationResult(false, "$EXCEPTION_DURING_VERIFICATION${exception.message}", errorCode)
         }
     }
 

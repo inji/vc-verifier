@@ -7,7 +7,7 @@ Checks on the credential itself are in [mso-mdoc-verification-support.md](mso-md
 ## API
 
 ```kotlin
-val result: MsoMdocPresentationVerificationResult = PresentationVerifier().verifyMsoMdocPresentation(
+val result: MsoMdocPresentationVerificationResult = PresentationVerifier().verifyDeviceResponse(
     deviceResponse = vpTokenEntry,                         // base64url CBOR DeviceResponse
     clientId = "x509_san_dns:verifier.example.com",       // as sent, including the prefix
     nonce = requestNonce,
@@ -23,16 +23,21 @@ Call it once per `vp_token` entry. With DCQL `multiple: true`, each mDL arrives 
 The caller still matches the result against its DCQL query (`doctype_value` and requested claims).
 vc-verifier does not see the query.
 
-`jwkThumbprint` is the 32-byte digest, not its base64url text. `PresentationVerifier().computeJwkThumbprint(jwkJson)`
-returns it for the response-encryption key, which must be a public EC key on P-256 (HAIP uses ECDH-ES on P-256).
+`jwkThumbprint` is the 32-byte digest, not its base64url text. The verifier owns its response-encryption
+key, so it computes the thumbprint itself, for example with Nimbus JOSE + JWT:
+
+```kotlin
+val encryptionKeyThumbprint: ByteArray = JWK.parse(jwkJson).computeThumbprint().decode()
+```
+
 When the verifier publishes several encryption keys, thumbprint the one the wallet used, matched by the JWE `kid`.
-A blank `clientId`, `nonce` or `responseUri`, a thumbprint of another length, or a key that is not a public
-P-256 EC key throws `IllegalArgumentException`: these are mistakes in the calling verifier, so catch it in the
-integration and do not let it surface as a server error.
+A blank `clientId`, `nonce` or `responseUri`, or a thumbprint that is not 32 bytes, throws
+`IllegalArgumentException`: these are mistakes in the calling verifier, so catch it in the integration and do
+not let it surface as a server error.
 
 ### With credential status
 
-`verifyMsoMdocPresentationAndGetCredentialStatus(...)` takes the same values plus an optional
+`verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus an optional
 `statusPurposeList`, and also checks the MSO status list of each document that verified. HAIP 1.0 verifiers
 need this. The status does **not** change `verificationResult`: a revoked mDL whose proofs verify is still
 `true`, so check each document's `credentialStatus` too.

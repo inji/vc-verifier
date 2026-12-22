@@ -38,7 +38,7 @@ That set could not be used as-is: its `issue_date` is a day after `validFrom`, a
 
 ## Presentation samples (`presentation/*.b64url`)
 
-`MsoMdocPresentationSamplesTest` runs every sample through `PresentationVerifier.verifyMsoMdocPresentation`.
+`MsoMdocPresentationSamplesTest` runs every sample through `PresentationVerifier.verifyDeviceResponse`.
 Each failing sample is a valid `DeviceResponse` with **one** change, so it fails only the validation it is
 named after. The dates and DS certificate are the ones above, except in `expired`.
 

@@ -13,6 +13,7 @@ import java.security.MessageDigest
 private const val OPENID4VP_HANDOVER = "OpenID4VPHandover"
 private const val DEVICE_AUTHENTICATION = "DeviceAuthentication"
 private const val CBOR_ARRAY_OF_FOUR: Byte = 0x84.toByte()
+private const val SHA256_BYTES = 32
 
 /**
  * Builds the ISO 18013-5 SessionTranscript for the OpenID4VP 1.0 redirect flow
@@ -25,8 +26,7 @@ private const val CBOR_ARRAY_OF_FOUR: Byte = 0x84.toByte()
  * ```
  *
  * The ISO 18013-7:2024 `OID4VPHandover` (with a wallet-generated mdoc nonce) and the DC API
- * handover are not supported. The values are the verifier's own request values; they are checked
- * by the caller ([io.mosip.vercred.vcverifier.PresentationVerifier]).
+ * handover are not supported.
  */
 internal object MdocSessionTranscript {
 
@@ -45,7 +45,26 @@ internal object MdocSessionTranscript {
         return MessageDigest.getInstance("SHA-256").digest(CborDataItemUtils.toByteArray(handoverInfo))
     }
 
+    /**
+     * The values are the verifier's own OpenID4VP request values, never values read from the
+     * wallet's response.
+     *
+     * @param clientId `client_id` exactly as sent in the request, including its prefix
+     *   (e.g. `x509_san_dns:verifier.example.com`).
+     * @param nonce `nonce` from the request.
+     * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption key,
+     *   or null when the response was not encrypted.
+     * @param responseUri `response_uri` (direct_post / direct_post.jwt) or `redirect_uri` from the request.
+     * @throws IllegalArgumentException when a value is blank or [jwkThumbprint] is not 32 bytes. These are
+     *   mistakes in the calling verifier, not in the presentation.
+     */
     fun build(clientId: String, nonce: String, jwkThumbprint: ByteArray?, responseUri: String): Array {
+        require(clientId.isNotBlank()) { "clientId must not be blank" }
+        require(nonce.isNotBlank()) { "nonce must not be blank" }
+        require(responseUri.isNotBlank()) { "responseUri must not be blank" }
+        require(jwkThumbprint == null || jwkThumbprint.size == SHA256_BYTES) {
+            "jwkThumbprint must be the $SHA256_BYTES-byte SHA-256 digest, not its base64url text"
+        }
         val handover = Array().apply {
             add(UnicodeString(OPENID4VP_HANDOVER))
             add(ByteString(openId4VpHandoverInfoHash(clientId, nonce, jwkThumbprint, responseUri)))

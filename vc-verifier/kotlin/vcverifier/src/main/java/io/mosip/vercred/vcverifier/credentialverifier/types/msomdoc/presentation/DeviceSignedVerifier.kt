@@ -24,6 +24,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.COSE_ALG_HEADER_LABEL
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SUPPORTED_COSE_ALGS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.TAG_ENCODED_CBOR
+import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
@@ -35,11 +36,19 @@ import java.util.logging.Logger
 internal typealias DataElements = kotlin.collections.Map<String, kotlin.collections.Map<String, DataItem>>
 
 /**
+ * The holder proof result of one document.
+ *
+ * @param elements the device-signed data elements; empty when [result] failed.
+ */
+internal class DeviceSignedResult(
+    val result: VerificationResult,
+    val elements: DataElements = emptyMap(),
+)
+
+/**
  * The holder proof of one DeviceResponse `Document`: ISO 18013-5 §9.1.3, mdoc authentication with
  * `deviceSignature`. Run it only after the issuer proof has passed, so the MSO (and its `deviceKey`)
- * is trusted.
- *
- * Every check throws [ValidationException] with its own error code.
+ * is trusted. `deviceMac` is not supported yet.
  */
 internal class DeviceSignedVerifier {
     private val logger = Logger.getLogger(DeviceSignedVerifier::class.java.name)
@@ -49,10 +58,23 @@ internal class DeviceSignedVerifier {
      * @param rawDocType the encoded `docType`, as received.
      * @param rawDeviceNameSpaces the encoded `deviceSigned.nameSpaces`, as received; null when missing.
      * @param mso the verified MSO of the document.
-     * @param sessionTranscript the verifier's OpenID4VP SessionTranscript.
-     * @return the device-signed data elements.
+     * @param sessionTranscript the SessionTranscript of the flow, built by the caller.
      */
     fun verify(
+        deviceSigned: Map,
+        rawDocType: ByteArray,
+        rawDeviceNameSpaces: ByteArray?,
+        mso: Map,
+        sessionTranscript: Array,
+    ): DeviceSignedResult = try {
+        val elements = verifyHolderProof(deviceSigned, rawDocType, rawDeviceNameSpaces, mso, sessionTranscript)
+        DeviceSignedResult(VerificationResult(true, "", ""), elements)
+    } catch (exception: ValidationException) {
+        DeviceSignedResult(VerificationResult(false, exception.errorMessage, exception.errorCode))
+    }
+
+    /** Each step throws [ValidationException] with its own error code. Returns the device-signed elements. */
+    private fun verifyHolderProof(
         deviceSigned: Map,
         rawDocType: ByteArray,
         rawDeviceNameSpaces: ByteArray?,
@@ -62,18 +84,27 @@ internal class DeviceSignedVerifier {
         // a. deviceKey from the MSO
         val deviceKey = parseDeviceKey(mso)
 
-        // b. deviceAuth must hold deviceSignature only
+        // b. deviceAuth holds deviceSignature only (deviceMac -> unsupported)
         val deviceAuth = parseDeviceAuth(deviceSigned)
         validateDeviceSignatureOnly(deviceAuth)
         val deviceSignature: DataItem = deviceAuth.get(UnicodeString(DEVICE_AUTH_SIGNATURE))
 
-        // c. deviceSignature over the SessionTranscript
+        // c. DeviceAuthenticationBytes from the SessionTranscript and the as-received device nameSpaces
         if (rawDeviceNameSpaces == null) throw invalidDeviceNameSpaces()
         val deviceNameSpaces = parseDeviceNameSpaces(deviceSigned, rawDeviceNameSpaces)
         validateDeviceSignatureStructure(deviceSignature)
-        verifyDeviceSignature(deviceKey, deviceSignature, sessionTranscript, rawDocType, rawDeviceNameSpaces)
+        val deviceAuthenticationBytes = MdocSessionTranscript.deviceAuthenticationBytes(
+            sessionTranscript,
+            rawDocType,
+            rawDeviceNameSpaces,
+        )
 
-        // d. wallet-signed elements must be allowed by keyAuthorizations
+        // d. deviceSignature verifies with deviceKey
+        if (!CoseSignatureVerifierImpl().verifyDetached(deviceKey, deviceSignature, deviceAuthenticationBytes)) {
+            throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE, ERROR_CODE_INVALID_DEVICE_SIGNATURE)
+        }
+
+        // e. wallet-signed elements are allowed by keyAuthorizations
         validateKeyAuthorizations(deviceNameSpaces, mso)
         return deviceNameSpaces
     }
@@ -142,23 +173,6 @@ internal class DeviceSignedVerifier {
         val alg = (header?.get(UnsignedInteger(COSE_ALG_HEADER_LABEL)) as? Number)?.value
         if (alg == null || alg !in SUPPORTED_COSE_ALGS) {
             throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE_ALG, ERROR_CODE_INVALID_DEVICE_AUTH)
-        }
-    }
-
-    private fun verifyDeviceSignature(
-        deviceKey: PublicKey,
-        deviceSignature: DataItem,
-        sessionTranscript: Array,
-        rawDocType: ByteArray,
-        rawDeviceNameSpaces: ByteArray,
-    ) {
-        val deviceAuthenticationBytes = MdocSessionTranscript.deviceAuthenticationBytes(
-            sessionTranscript,
-            rawDocType,
-            rawDeviceNameSpaces,
-        )
-        if (!CoseSignatureVerifierImpl().verifyDetached(deviceKey, deviceSignature, deviceAuthenticationBytes)) {
-            throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE, ERROR_CODE_INVALID_DEVICE_SIGNATURE)
         }
     }
 

@@ -50,9 +50,7 @@ import testutils.MdocDeviceResponseTestDataGenerator.DeviceAuthMode
 import testutils.MdocDeviceResponseTestDataGenerator.DocumentSpec
 import testutils.MdocDeviceResponseTestDataGenerator.Session
 import testutils.mockHttpBytesResponse
-import com.nimbusds.jose.jwk.Curve
-import com.nimbusds.jose.jwk.gen.ECKeyGenerator
-import com.nimbusds.jose.jwk.gen.OctetSequenceKeyGenerator
+import com.nimbusds.jose.jwk.JWK
 import java.security.MessageDigest
 import java.security.interfaces.ECPublicKey
 import java.time.Instant
@@ -68,7 +66,7 @@ internal class PresentationVerifierMsoMdocTest {
     private fun verify(
         deviceResponse: String,
         session: Session = DEFAULT_SESSION,
-    ): MsoMdocPresentationVerificationResult = PresentationVerifier().verifyMsoMdocPresentation(
+    ): MsoMdocPresentationVerificationResult = PresentationVerifier().verifyDeviceResponse(
         deviceResponse,
         session.clientId,
         session.nonce,
@@ -425,7 +423,7 @@ internal class PresentationVerifierMsoMdocTest {
                 MdlEdgeCaseTestDataGenerator.create(includeKeyUsage = includeKeyUsage, deviceKeyInfo = deviceKeyInfo)
             }))
         )
-        fun verifyWith(response: String, strict: Boolean) = PresentationVerifier().verifyMsoMdocPresentation(
+        fun verifyWith(response: String, strict: Boolean) = PresentationVerifier().verifyDeviceResponse(
             response,
             DEFAULT_SESSION.clientId,
             DEFAULT_SESSION.nonce,
@@ -612,34 +610,23 @@ internal class PresentationVerifierMsoMdocTest {
         assertThrows<IllegalArgumentException> { verify(response, session) }
     }
 
-    /** The P-256 key from RFC 7517 Appendix A.1, hashed by hand over its RFC 7638 canonical members. */
+    /**
+     * The Nimbus call shown in the doc page, on the P-256 key from RFC 7517 Appendix A.1, hashed by hand
+     * over its RFC 7638 canonical members.
+     */
     @Test
-    fun `computeJwkThumbprint matches the RFC 7638 digest of a P-256 key and works as jwkThumbprint`() {
+    fun `Nimbus JWK thumbprint matches the RFC 7638 digest and works as jwkThumbprint`() {
         val x = "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4"
         val y = "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"
         val jwk = """{"kty":"EC","crv":"P-256","x":"$x","y":"$y","use":"enc","kid":"1"}"""
         val canonical = """{"crv":"P-256","kty":"EC","x":"$x","y":"$y"}"""
 
-        val thumbprint = PresentationVerifier().computeJwkThumbprint(jwk)
+        val thumbprint = JWK.parse(jwk).computeThumbprint().decode()
 
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()), thumbprint)
         val session = DEFAULT_SESSION.copy(jwkThumbprint = thumbprint)
         val response = generator.deviceResponse(listOf(document { DocumentSpec(it, deviceKey, signedSession = session) }))
         assertTrue(verify(response, session).verificationResult.verificationStatus)
-    }
-
-    @ParameterizedTest(name = "{0}")
-    @MethodSource("unsupportedEncryptionKeys")
-    fun `computeJwkThumbprint accepts only a public P-256 EC key`(
-        @Suppress("UNUSED_PARAMETER") name: String,
-        jwk: String,
-    ) {
-        assertThrows<IllegalArgumentException> { PresentationVerifier().computeJwkThumbprint(jwk) }
-    }
-
-    @Test
-    fun `computeJwkThumbprint rejects text that is not a JWK`() {
-        assertThrows<IllegalArgumentException> { PresentationVerifier().computeJwkThumbprint("not a jwk") }
     }
 
     // Credential status
@@ -701,7 +688,7 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     private fun verifyWithStatus(deviceResponse: String) =
-        PresentationVerifier().verifyMsoMdocPresentationAndGetCredentialStatus(
+        PresentationVerifier().verifyDeviceResponseAndGetCredentialStatus(
             deviceResponse,
             DEFAULT_SESSION.clientId,
             DEFAULT_SESSION.nonce,
@@ -742,14 +729,6 @@ internal class PresentationVerifierMsoMdocTest {
 
         @JvmStatic
         fun invalidDeviceAuthModes() = listOf(DeviceAuthMode.BOTH, DeviceAuthMode.NONE)
-
-        @JvmStatic
-        fun unsupportedEncryptionKeys(): List<Arguments> = listOf(
-            Arguments.of("RSA key", """{"kty":"RSA","n":"0vx7agoebGcQSuuPiLJXZptN9nndrQmbXEps2aiAFbWhM78LhWx4cbbfAAtVT86zwu1RK7aPFFxuhDR1L6tSoc_BJECPebWKRXjBZCiFV4n3oknjhMstn64tZ_2W-5JsGY4Hc5n9yBXArwl93lqt7_RN5w6Cf0h4QyQ5v-65YGjQR0_FDW2QvzqY368QQMicAtaSqzs8KJZgnYb9c7d0zgdAZHzu6qMQvRL5hajrn1n91CbOpbISD08qNLyrdkt-bFTWhAI4vMQFh6WeZu0fM4lFd2NcRwr3XPksINHaQ-G_xBniIqbw0Ls1jF44-csFCur-kEgU8awapJzKnqDKgw","e":"AQAB"}"""),
-            Arguments.of("symmetric key", OctetSequenceKeyGenerator(256).generate().toJSONString()),
-            Arguments.of("P-384 key", ECKeyGenerator(Curve.P_384).generate().toPublicJWK().toJSONString()),
-            Arguments.of("private P-256 key", ECKeyGenerator(Curve.P_256).generate().toJSONString()),
-        )
 
         @JvmStatic
         fun unusableSessions() = listOf(

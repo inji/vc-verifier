@@ -70,7 +70,7 @@ internal class MsoMdocPresentationSamplesTest {
     }
 
     private fun verifyPresentation(name: String, jwkThumbprint: ByteArray?) =
-        PresentationVerifier().verifyMsoMdocPresentation(
+        PresentationVerifier().verifyDeviceResponse(
             readClasspathFile("mso_mdoc/presentation/$name.b64url").trim(),
             DEFAULT_SESSION.clientId,
             DEFAULT_SESSION.nonce,

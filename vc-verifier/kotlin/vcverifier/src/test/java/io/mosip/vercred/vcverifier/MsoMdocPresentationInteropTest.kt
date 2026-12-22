@@ -102,7 +102,7 @@ internal class MsoMdocPresentationInteropTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(response)
     }
 
-    private fun verify(response: String, session: Session) = PresentationVerifier().verifyMsoMdocPresentation(
+    private fun verify(response: String, session: Session) = PresentationVerifier().verifyDeviceResponse(
         response,
         session.clientId,
         session.nonce,

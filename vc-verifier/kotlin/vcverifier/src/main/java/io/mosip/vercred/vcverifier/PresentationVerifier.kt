@@ -1,6 +1,5 @@
 package io.mosip.vercred.vcverifier
 
-import co.nstant.`in`.cbor.model.Array as CborArray
 import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.JWSObject
 import com.nimbusds.jose.jwk.Curve
@@ -77,7 +76,6 @@ private const val ED_KEY_PREFIX = 0xed.toByte()
 private const val MULTICODEC_TRAILING_BYTE = 0x01.toByte()
 private const val P256_KEY_PREFIX_FIRST = 0x80.toByte()
 private const val P256_KEY_PREFIX_SECOND = 0x24.toByte()
-private const val JWK_THUMBPRINT_BYTES = 32
 
 class PresentationVerifier {
     private val logger = Logger.getLogger(PresentationVerifier::class.java.name)
@@ -680,13 +678,13 @@ class PresentationVerifier {
      * @param nonce `nonce` from the request.
      * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption
      *   key for `direct_post.jwt`, or null when the response was not encrypted. This is the 32-byte
-     *   digest, not its base64url text; [computeJwkThumbprint] returns it.
+     *   digest, not its base64url text: `JWK.parse(jwkJson).computeThumbprint().decode()` with Nimbus.
      * @param responseUri `response_uri` from the request (or `redirect_uri` for redirect response modes).
      * @param mdocStrictProfile as for [CredentialsVerifier.verify].
      * @throws IllegalArgumentException when a session value is blank or [jwkThumbprint] is not 32 bytes.
      */
     @JvmOverloads
-    fun verifyMsoMdocPresentation(
+    fun verifyDeviceResponse(
         deviceResponse: String,
         clientId: String,
         nonce: String,
@@ -694,20 +692,25 @@ class PresentationVerifier {
         responseUri: String,
         mdocStrictProfile: Boolean = false,
     ): MsoMdocPresentationVerificationResult {
-        val sessionTranscript = buildMsoMdocSessionTranscript(clientId, nonce, jwkThumbprint, responseUri)
         logger.info("Received mso_mdoc presentation for verification")
+        val sessionTranscript = MdocSessionTranscript.build(
+            clientId = clientId,
+            nonce = nonce,
+            jwkThumbprint = jwkThumbprint,
+            responseUri = responseUri,
+        )
         return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
             .verify(deviceResponse, sessionTranscript)
     }
 
     /**
-     * [verifyMsoMdocPresentation], plus the status list (revocation / suspension) check of every document
+     * [verifyDeviceResponse], plus the status list (revocation / suspension) check of every document
      * that verified. The status does not change the verification results, so check both.
      *
      * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.
      */
     @JvmOverloads
-    fun verifyMsoMdocPresentationAndGetCredentialStatus(
+    fun verifyDeviceResponseAndGetCredentialStatus(
         deviceResponse: String,
         clientId: String,
         nonce: String,
@@ -716,51 +719,14 @@ class PresentationVerifier {
         statusPurposeList: List<String> = emptyList(),
         mdocStrictProfile: Boolean = false,
     ): MsoMdocPresentationResultWithCredentialStatus {
-        val sessionTranscript = buildMsoMdocSessionTranscript(clientId, nonce, jwkThumbprint, responseUri)
         logger.info("Received mso_mdoc presentation for verification and status check")
+        val sessionTranscript = MdocSessionTranscript.build(
+            clientId = clientId,
+            nonce = nonce,
+            jwkThumbprint = jwkThumbprint,
+            responseUri = responseUri,
+        )
         return MsoMdocPresentationVerifier(MsoMdocVerificationOptions(strictMdlProfile = mdocStrictProfile))
             .verifyAndGetCredentialStatus(deviceResponse, sessionTranscript, statusPurposeList)
-    }
-
-    /**
-     * The OpenID4VP 1.0 SessionTranscript from the verifier's own request values. Blank values and a
-     * [jwkThumbprint] that is not the 32-byte digest are mistakes in the calling verifier, not in the
-     * presentation, so they throw instead of failing the verification.
-     */
-    private fun buildMsoMdocSessionTranscript(
-        clientId: String,
-        nonce: String,
-        jwkThumbprint: ByteArray?,
-        responseUri: String,
-    ): CborArray {
-        require(clientId.isNotBlank()) { "clientId must not be blank" }
-        require(nonce.isNotBlank()) { "nonce must not be blank" }
-        require(responseUri.isNotBlank()) { "responseUri must not be blank" }
-        require(jwkThumbprint == null || jwkThumbprint.size == JWK_THUMBPRINT_BYTES) {
-            "jwkThumbprint must be the $JWK_THUMBPRINT_BYTES-byte SHA-256 digest, not its base64url text"
-        }
-        return MdocSessionTranscript.build(clientId, nonce, jwkThumbprint, responseUri)
-    }
-
-    /**
-     * The `jwkThumbprint` for [verifyMsoMdocPresentation]: the RFC 7638 SHA-256 thumbprint of the
-     * verifier's response-encryption key. When several keys are published, pass the one the wallet
-     * used, matched by the JWE `kid`.
-     *
-     * @param encryptionJwk the public key as JWK JSON: an EC key on P-256 (HAIP ECDH-ES).
-     * @throws IllegalArgumentException when [encryptionJwk] is not a valid JWK, or not a public P-256 EC key.
-     */
-    fun computeJwkThumbprint(encryptionJwk: String): ByteArray {
-        val jwk = try {
-            JWK.parse(encryptionJwk)
-        } catch (_: Exception) {
-            // The cause is left out because it could quote key material.
-            throw IllegalArgumentException("encryptionJwk is not a valid JWK")
-        }
-        // HAIP response encryption is ECDH-ES on P-256, with the verifier's public key.
-        require(jwk is ECKey && jwk.curve == Curve.P_256 && !jwk.isPrivate) {
-            "encryptionJwk must be a public EC key on P-256"
-        }
-        return jwk.computeThumbprint("SHA-256").decode()
     }
 }
