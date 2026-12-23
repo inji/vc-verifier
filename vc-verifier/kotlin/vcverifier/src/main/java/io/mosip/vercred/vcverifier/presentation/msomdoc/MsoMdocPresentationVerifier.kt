@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.DataItem
@@ -18,7 +18,6 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_HOLDER_PROOF_NOT_CHECKED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DOCUMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
@@ -74,14 +73,16 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             validateVersion(response)                           // 2. version = 1.x
             validateStatus(response)                            // 3. status = 0
             validateSingleDocument(response)                    // 4. documents has exactly one entry
-            parser.readDocument(response)
+            val received = parser.readDocument(response)        //    docType, issuerSigned, deviceSigned
+            validateIssuerSignedKeys(received)                  // 5. issuerSigned = { ? nameSpaces, issuerAuth }
+            received
         } catch (exception: ValidationException) {
             logger.warning("DeviceResponse rejected: ${exception.errorMessage}")
             return PresentationVerificationResultV2(exception.toResult(), emptyList())
         }
-        val vc = document.issuerSignedBytes?.let { Base64Encoder().encodeToBase64Url(it) } ?: ""
+        val vc = Base64Encoder().encodeToBase64Url(document.issuerSignedBytes)
 
-        // 5. issuerSigned, and docType = MSO docType
+        // 6. issuerSigned, and docType = MSO docType
         val issuerSigned = try {
             verifyIssuerSigned(document, vc)
         } catch (exception: Exception) {
@@ -89,16 +90,13 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             IssuerSignedResult(unexpected(exception))
         }
 
-        // 6. deviceSigned: the holder proof, only once the MSO (and so its deviceKey) is trusted.
-        // A verified MSO means docType and deviceSigned were present.
+        // 7. deviceSigned: the holder proof, only once the MSO (and so its deviceKey) is trusted.
         val mso = issuerSigned.mso
-        val docType = document.docType
-        val deviceSigned = document.deviceSigned
-        val holder = if (mso == null || docType == null || deviceSigned == null) {
+        val holder = if (mso == null) {
             holderProofNotChecked()
         } else {
             try {
-                holderProof.verify(deviceSigned, docType, document.deviceNameSpacesBytes, mso, sessionTranscript)
+                holderProof.verify(document, mso, sessionTranscript)
             } catch (exception: Exception) {
                 logger.log(Level.WARNING, "Holder proof could not be checked", exception)
                 unexpected(exception)
@@ -128,20 +126,8 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         return PresentationResultWithCredentialStatusV2(result.proofVerificationResult, vcResults)
     }
 
-    /** @param vc the encoded `issuerSigned` as a base64url mso_mdoc credential; empty when it cannot be read. */
+    /** @param vc the encoded `issuerSigned` as a base64url mso_mdoc credential. */
     private fun verifyIssuerSigned(document: ReceivedDocument, vc: String): IssuerSignedResult {
-        // docType, issuerSigned and deviceSigned are present
-        val docType = document.docType
-        val issuerSigned = document.issuerSigned
-        if (docType == null || issuerSigned == null || vc.isEmpty() || document.deviceSigned == null) {
-            logger.warning("Document is malformed")
-            return IssuerSignedResult(VerificationResult(false, ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE))
-        }
-        if (!hasOnlyIssuerSignedKeys(issuerSigned)) {
-            logger.warning("issuerSigned is not { ? nameSpaces, issuerAuth }")
-            return IssuerSignedResult(VerificationResult(false, ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE))
-        }
-
         // The same checks as an mso_mdoc credential, on the bytes as received
         val issuerProof = credentialsVerifier.verify(vc, CredentialFormat.MSO_MDOC, mdocStrictProfile = mdocStrictProfile)
         if (!issuerProof.verificationStatus) {
@@ -150,7 +136,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         }
         val mso = MsoMdocVerifiableCredential().parse(vc, captureRawNameSpaces = false).second.mso
 
-        if ((mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != docType) {
+        if ((mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != document.docType) {
             logger.warning("docType does not match the MSO docType")
             return IssuerSignedResult(VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE))
         }
@@ -189,11 +175,15 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     }
 
     /** ISO 18013-5 `IssuerSigned = { ? nameSpaces, issuerAuth }` only: no wrapper shapes and no other keys. */
-    private fun hasOnlyIssuerSignedKeys(issuerSigned: Map): Boolean {
+    private fun validateIssuerSignedKeys(document: ReceivedDocument) {
+        val issuerSigned = document.issuerSigned
         val nameSpaces = issuerSigned.getOrNull(NAME_SPACES)
-        return issuerSigned.getOrNull(ISSUER_AUTH) is Array &&
-            (nameSpaces == null || nameSpaces is Map) &&
-            issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
+        if (issuerSigned.getOrNull(ISSUER_AUTH) !is Array ||
+            (nameSpaces != null && nameSpaces !is Map) ||
+            !issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
+        ) {
+            throw ValidationException(ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE)
+        }
     }
 
     /** A new result each time: [VerificationResult] is mutable, so it is never shared between calls. */

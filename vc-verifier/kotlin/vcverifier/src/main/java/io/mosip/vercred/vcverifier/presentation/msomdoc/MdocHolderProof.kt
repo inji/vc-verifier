@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
@@ -66,62 +66,45 @@ internal class MdocHolderProof {
     private val logger = Logger.getLogger(MdocHolderProof::class.java.name)
 
     /**
-     * @param deviceSigned the document's `deviceSigned` map.
-     * @param docType the document's `docType`.
-     * @param deviceNameSpacesBytes the encoded `deviceSigned.nameSpaces`, as received; null when missing.
+     * Each step throws [ValidationException] with its own error code, which is returned as the result.
+     * The device-signed elements are checked but not returned.
+     *
+     * @param document the document, as received.
      * @param mso the verified MSO of the document.
      * @param sessionTranscript the SessionTranscript of the flow, built by the caller.
      */
-    fun verify(
-        deviceSigned: Map,
-        docType: String,
-        deviceNameSpacesBytes: ByteArray?,
-        mso: Map,
-        sessionTranscript: Array,
-    ): VerificationResult = try {
-        verifyHolderProof(deviceSigned, docType, deviceNameSpacesBytes, mso, sessionTranscript)
-        VerificationResult(true, "", "")
-    } catch (exception: ValidationException) {
-        VerificationResult(false, exception.errorMessage, exception.errorCode)
-    }
+    fun verify(document: ReceivedDocument, mso: Map, sessionTranscript: Array): VerificationResult {
+        try {
+            // a. deviceKey from the MSO
+            val deviceKey = toPublicKey(mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_DEVICE_KEY))
 
-    /**
-     * Each step throws [ValidationException] with its own error code. The device-signed elements are
-     * checked but not returned.
-     */
-    private fun verifyHolderProof(
-        deviceSigned: Map,
-        docType: String,
-        deviceNameSpacesBytes: ByteArray?,
-        mso: Map,
-        sessionTranscript: Array,
-    ) {
-        // a. deviceKey from the MSO
-        val deviceKey = toPublicKey(mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_DEVICE_KEY))
+            // b. deviceAuth holds deviceSignature only (deviceMac -> unsupported), a detached ES256 COSE_Sign1
+            val deviceAuth = document.deviceSigned.getOrNull(DEVICE_SIGNED_DEVICE_AUTH) as? Map
+                ?: throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_AUTH, ERROR_CODE_INVALID_DEVICE_AUTH)
+            validateDeviceSignatureOnly(deviceAuth)
+            val deviceSignature: DataItem = deviceAuth.get(UnicodeString(DEVICE_AUTH_SIGNATURE))
+            validateDeviceSignatureStructure(deviceSignature)
 
-        // b. deviceAuth holds deviceSignature only (deviceMac -> unsupported)
-        val deviceAuth = deviceSigned.getOrNull(DEVICE_SIGNED_DEVICE_AUTH) as? Map
-            ?: throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_AUTH, ERROR_CODE_INVALID_DEVICE_AUTH)
-        validateDeviceSignatureOnly(deviceAuth)
-        val deviceSignature: DataItem = deviceAuth.get(UnicodeString(DEVICE_AUTH_SIGNATURE))
+            // c. DeviceAuthenticationBytes from the SessionTranscript and the as-received device nameSpaces
+            val deviceNameSpacesBytes = document.deviceNameSpacesBytes ?: throw invalidDeviceNameSpaces()
+            val deviceNameSpaces = validateDeviceNameSpaces(document.deviceSigned, deviceNameSpacesBytes)
+            val deviceAuthenticationBytes = MdocSessionTranscript.deviceAuthenticationBytes(
+                sessionTranscript,
+                document.docType,
+                deviceNameSpacesBytes,
+            )
 
-        // c. DeviceAuthenticationBytes from the SessionTranscript and the as-received device nameSpaces
-        if (deviceNameSpacesBytes == null) throw invalidDeviceNameSpaces()
-        val deviceNameSpaces = parseDeviceNameSpaces(deviceSigned, deviceNameSpacesBytes)
-        validateDeviceSignatureStructure(deviceSignature)
-        val deviceAuthenticationBytes = MdocSessionTranscript.deviceAuthenticationBytes(
-            sessionTranscript,
-            docType,
-            deviceNameSpacesBytes,
-        )
+            // d. deviceSignature verifies with deviceKey
+            if (!CoseSignatureVerifierImpl().verifyDetached(deviceKey, deviceSignature, deviceAuthenticationBytes)) {
+                throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE, ERROR_CODE_INVALID_DEVICE_SIGNATURE)
+            }
 
-        // d. deviceSignature verifies with deviceKey
-        if (!CoseSignatureVerifierImpl().verifyDetached(deviceKey, deviceSignature, deviceAuthenticationBytes)) {
-            throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE, ERROR_CODE_INVALID_DEVICE_SIGNATURE)
+            // e. wallet-signed elements are allowed by keyAuthorizations
+            validateKeyAuthorizations(deviceNameSpaces, mso)
+            return VerificationResult(true, "", "")
+        } catch (exception: ValidationException) {
+            return VerificationResult(false, exception.errorMessage, exception.errorCode)
         }
-
-        // e. wallet-signed elements are allowed by keyAuthorizations
-        validateKeyAuthorizations(deviceNameSpaces, mso)
     }
 
     /**
@@ -131,26 +114,24 @@ internal class MdocHolderProof {
      * ES256 only, matching the issuer-side algorithm support. The point must lie on the curve.
      */
     internal fun toPublicKey(coseKey: DataItem?): PublicKey {
-        try {
-            val key = coseKey as? Map ?: throw invalidDeviceKey()
-            if (key.get(cborInt(COSE_KEY_KTY)).toLongOrNull() != COSE_KTY_EC2 ||
-                key.get(cborInt(COSE_KEY_EC2_CRV)).toLongOrNull() != COSE_CRV_P256
-            ) {
-                throw invalidDeviceKey()
-            }
-            val x = (key.get(cborInt(COSE_KEY_EC2_X)) as? ByteString)?.bytes
-            val y = (key.get(cborInt(COSE_KEY_EC2_Y)) as? ByteString)?.bytes
-            if (x == null || y == null || x.size != P256_COORDINATE_BYTES || y.size != P256_COORDINATE_BYTES) {
-                throw invalidDeviceKey()
-            }
-            val params = ECNamedCurveTable.getParameterSpec(SECP256R1)
+        val key = coseKey as? Map ?: throw invalidDeviceKey()
+        if (key.get(cborInt(COSE_KEY_KTY)).toLongOrNull() != COSE_KTY_EC2 ||
+            key.get(cborInt(COSE_KEY_EC2_CRV)).toLongOrNull() != COSE_CRV_P256
+        ) {
+            throw invalidDeviceKey()
+        }
+        val x = (key.get(cborInt(COSE_KEY_EC2_X)) as? ByteString)?.bytes
+        val y = (key.get(cborInt(COSE_KEY_EC2_Y)) as? ByteString)?.bytes
+        if (x == null || y == null || x.size != P256_COORDINATE_BYTES || y.size != P256_COORDINATE_BYTES) {
+            throw invalidDeviceKey()
+        }
+        val params = ECNamedCurveTable.getParameterSpec(SECP256R1)
+        return try {
             // decodePoint rejects a point that is not on the curve.
             val point = params.curve.decodePoint(byteArrayOf(UNCOMPRESSED_POINT_PREFIX) + x + y)
             val spec = ECNamedCurveSpec(SECP256R1, params.curve, params.g, params.n, params.h)
             val ecPoint = ECPoint(point.affineXCoord.toBigInteger(), point.affineYCoord.toBigInteger())
-            return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ecPoint, spec))
-        } catch (exception: ValidationException) {
-            throw exception
+            KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ecPoint, spec))
         } catch (exception: Exception) {
             throw invalidDeviceKey()
         }
@@ -169,10 +150,10 @@ internal class MdocHolderProof {
     }
 
     /**
-     * `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces),
+     * Checks `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces), and returns its elements:
      * DeviceNameSpaces = { * NameSpace => { + DataElementIdentifier => DataElementValue } }.
      */
-    private fun parseDeviceNameSpaces(deviceSigned: Map, deviceNameSpacesBytes: ByteArray): DataElements {
+    private fun validateDeviceNameSpaces(deviceSigned: Map, deviceNameSpacesBytes: ByteArray): DataElements {
         val tagged = deviceSigned.getOrNull(NAME_SPACES) as? ByteString
         if (tagged == null || tagged.tag?.value != TAG_ENCODED_CBOR) {
             throw invalidDeviceNameSpaces()

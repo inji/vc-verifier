@@ -63,9 +63,8 @@ The `vcResults` entry is the issuer proof and `proofVerificationResult` the hold
 | `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
 | `tampered-element` | `ERR_LIKELY_TAMPERED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
 | `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
-| `missing-device-signed`, `missing-issuer-signed` | `ERR_INVALID_DEVICE_RESPONSE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
 | `two-valid-documents`, `two-documents-second-tampered` (a DeviceResponse holds exactly one document) | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
-| `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
+| `missing-device-signed`, `missing-issuer-signed`, `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
 | `non-zero-status`, `missing-documents`, `empty-documents` | Empty | `ERR_DEVICE_RESPONSE_STATUS` |
 
 ## Other files

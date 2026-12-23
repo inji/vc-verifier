@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.NegativeInteger

@@ -232,6 +232,7 @@ object CredentialValidatorConstants {
     const val ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION = "DeviceResponse version major must be 1"
     const val ERROR_MESSAGE_INVALID_DOCUMENT =
         "Document must have a text docType, an issuerSigned map and a deviceSigned map"
+    const val ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY = "DeviceResponse must not repeat a map key"
 
     const val ERROR_MESSAGE_INVALID_ISSUER_SIGNED =
         "issuerSigned must contain issuerAuth, optionally nameSpaces, and nothing else"

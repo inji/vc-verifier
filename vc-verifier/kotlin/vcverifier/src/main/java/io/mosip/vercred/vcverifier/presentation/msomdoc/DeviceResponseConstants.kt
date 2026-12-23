@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 // ISO 18013-5 DeviceResponse and MSO keys used only for presentations; the keys shared with
 // mso_mdoc credentials (docType, documents, issuerSigned, issuerAuth, nameSpaces, version) are in

@@ -54,7 +54,7 @@ not in `statusPurposeList`. It does not mean the status is valid, so handle it a
   "signed by the certificate in the mdoc", and **anyone can create such a certificate**. Do not show a
   presentation as coming from a genuine authority on this result alone.
 - **docType.** `Document.docType` is checked against the MSO `docType`, but not against the request.
-  Check the `docType` in the MSO of each `vc` against the `doctype_value` you asked for.
+  Check the `docType` in the MSO of the `vc` against the `doctype_value` you asked for.
 - **Claims.** Claims are not returned, as for other formats: read them from `vc` (the issuer-signed
   elements). Wallet-signed elements (`deviceSigned.nameSpaces`) are checked (signature and
   `keyAuthorizations`) but not returned.
@@ -74,13 +74,13 @@ not in `statusPurposeList`. It does not mean the status is valid, so handle it a
 | `status` | `0` | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | present and not empty | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | exactly one document: in OpenID4VP each mdoc comes in its own `DeviceResponse`, also with DCQL `multiple: true`. More than one is rejected, never partly checked | `ERR_INVALID_DEVICE_RESPONSE` |
-| Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys in the document, `issuerSigned` or `deviceSigned` | `ERR_INVALID_DEVICE_RESPONSE` |
+| Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys in the document, `issuerSigned`, `deviceSigned` or `deviceAuth` | `ERR_INVALID_DEVICE_RESPONSE` |
+| `issuerSigned` | Exactly `{ issuerAuth, ? nameSpaces }`. The wrapper shapes accepted for credentials are not accepted here | `ERR_INVALID_DEVICE_RESPONSE` |
 
 **Issuer proof**
 
 | Check | Rule | Code |
 |---|---|---|
-| `issuerSigned` | Exactly `{ issuerAuth, ? nameSpaces }`. The wrapper shapes accepted for credentials are not accepted here | `ERR_INVALID_DEVICE_RESPONSE` |
 | `issuerSigned` | `CredentialsVerifier.verify` for `MSO_MDOC` on the bytes as received (MSO signature, DS certificate, digests, mDL rules), so an expired mDL is still `true` with `ERR_VC_EXPIRED`. Hidden elements are fine | as for credentials |
 | `docType` | `Document.docType` equals the MSO `docType` | `ERR_INVALID_DOC_TYPE` |
 
@@ -115,11 +115,11 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 | Field | Meaning |
 |---|---|
 | `vcResults` | One `VCResultV2`, for the document. Empty when the DeviceResponse is rejected |
-| `vcResults[].vc` | The document's `issuerSigned` as a base64url `mso_mdoc` credential, exactly as received. Empty when the document has no readable `issuerSigned` |
+| `vcResults[].vc` | The document's `issuerSigned` as a base64url `mso_mdoc` credential, exactly as received |
 | `vcResults[].verificationResult` | The issuer proof, including the docType check |
 | `proofVerificationResult` | The holder proof. When the issuer proof failed, the holder proof cannot be checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error |
 
-A presentation is valid only when `proofVerificationResult` and every `vcResults` entry are `true`. As
+A presentation is valid only when `proofVerificationResult` and the `vcResults` entry are `true`. As
 for credentials, `true` with `ERR_VC_EXPIRED` means the mDL is expired, not valid. For example, an
 expired mDL with an invalid `deviceSignature` gives a `vcResults` entry that is `true` with
 `ERR_VC_EXPIRED`, and a `proofVerificationResult` that is `false` with `ERR_INVALID_DEVICE_SIGNATURE`.

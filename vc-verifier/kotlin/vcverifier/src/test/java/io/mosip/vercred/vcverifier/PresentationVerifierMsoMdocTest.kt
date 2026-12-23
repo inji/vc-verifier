@@ -27,10 +27,11 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocHolderProof
+import io.mosip.vercred.vcverifier.presentation.msomdoc.MdocHolderProof
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResultV2
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
@@ -307,14 +308,14 @@ internal class PresentationVerifierMsoMdocTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedDocuments")
-    fun `malformed document fails the issuer proof and skips the holder proof`(
+    fun `malformed document rejects the DeviceResponse`(
         @Suppress("UNUSED_PARAMETER") name: String,
         malformedDocument: ByteArray,
     ) {
         val result = verify(generator.deviceResponse(emptyList(), rawDocuments = listOf(malformedDocument)))
 
-        assertFailure(ERROR_CODE_HOLDER_PROOF_NOT_CHECKED, result.proofVerificationResult)
-        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.vcResults.single().verificationResult)
+        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.proofVerificationResult)
+        assertTrue(result.vcResults.isEmpty())
     }
 
     @Test
@@ -774,8 +775,9 @@ internal class PresentationVerifierMsoMdocTest {
     private fun assertInvalidIssuerSigned(issuerSigned: ByteArray) {
         val result = verify(generator.deviceResponse(listOf(document(issuerSigned))))
 
-        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.vcResults.single().verificationResult)
-        assertFailure(ERROR_CODE_HOLDER_PROOF_NOT_CHECKED, result.proofVerificationResult)
+        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.proofVerificationResult)
+        assertEquals(ERROR_MESSAGE_INVALID_ISSUER_SIGNED, result.proofVerificationResult.verificationMessage)
+        assertTrue(result.vcResults.isEmpty())
     }
 
     private fun assertSuccess(result: VerificationResult) {
@@ -917,6 +919,22 @@ internal class PresentationVerifierMsoMdocTest {
                     )
                 )
             },
+            validDocumentParts().let { parts ->
+                Arguments.of(
+                    "deviceAuth repeats a key",
+                    mapWithEntries(
+                        "docType" to parts.docType,
+                        "issuerSigned" to parts.issuerSigned,
+                        "deviceSigned" to mapWithEntries(
+                            "nameSpaces" to parts.deviceNameSpaces,
+                            "deviceAuth" to mapWithEntries(
+                                "deviceSignature" to parts.deviceSignature,
+                                "deviceSignature" to parts.deviceSignature,
+                            ),
+                        ),
+                    )
+                )
+            },
         )
 
         /** The encoded parts of a document that verifies for [DEFAULT_SESSION]. */
@@ -928,6 +946,7 @@ internal class PresentationVerifierMsoMdocTest {
             val deviceSigned: ByteArray,
             val deviceNameSpaces: ByteArray,
             val deviceAuth: ByteArray,
+            val deviceSignature: ByteArray,
         )
 
         private fun validDocumentParts(): DocumentParts {
@@ -946,6 +965,9 @@ internal class PresentationVerifierMsoMdocTest {
                 deviceSigned = generator.encode(deviceSigned),
                 deviceNameSpaces = generator.encode(deviceSigned.get(UnicodeString("nameSpaces"))),
                 deviceAuth = generator.encode(deviceSigned.get(UnicodeString("deviceAuth"))),
+                deviceSignature = generator.encode(
+                    (deviceSigned.get(UnicodeString("deviceAuth")) as CborMap).get(UnicodeString("deviceSignature"))
+                ),
             )
         }
 

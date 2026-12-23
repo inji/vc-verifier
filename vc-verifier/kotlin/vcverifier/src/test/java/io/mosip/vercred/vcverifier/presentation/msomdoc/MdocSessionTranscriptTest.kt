@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.SimpleValue
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
@@ -19,10 +19,7 @@ class MdocSessionTranscriptTest {
         val jwkThumbprint = hex("4283ec927ae0f208daaa2d026a814f2b22dca52cf85ffa8f3f8626c6bd669047")
         val responseUri = "https://example.com/response"
 
-        assertArrayEquals(
-            hex("048bc053c00442af9b8eed494cefdd9d95240d254b046b11b68013722aad38ac"),
-            MdocSessionTranscript.openId4VpHandoverInfoHash(clientId, nonce, jwkThumbprint, responseUri)
-        )
+        // [ null, null, [ "OpenID4VPHandover", h'048bc053…' ] ]: the last 32 bytes are the stated hash.
         assertArrayEquals(
             hex(
                 "83f6f682714f70656e494434565048616e646f7665725820" +

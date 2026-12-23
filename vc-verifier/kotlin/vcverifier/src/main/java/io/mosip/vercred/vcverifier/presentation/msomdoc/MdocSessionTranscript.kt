@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
@@ -30,7 +30,7 @@ private const val SHA256_BYTES = 32
  */
 internal object MdocSessionTranscript {
 
-    fun openId4VpHandoverInfoHash(
+    private fun openId4VpHandoverInfoHash(
         clientId: String,
         nonce: String,
         jwkThumbprint: ByteArray?,

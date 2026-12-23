@@ -33,8 +33,8 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIA
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_PROOF_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocSessionTranscript
+import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocPresentationVerifier
+import io.mosip.vercred.vcverifier.presentation.msomdoc.MdocSessionTranscript
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -670,7 +670,7 @@ class PresentationVerifier {
      *
      * The result has the same shape as for an `ldp_vc` presentation ([verifyV2]):
      * - `vcResults`: one entry. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc`
-     *   credential (empty when it cannot be read), and `verificationResult` is its issuer proof,
+     *   credential, and `verificationResult` is its issuer proof,
      *   including the docType check. An expired mDL is successful with `ERR_VC_EXPIRED`.
      * - `proofVerificationResult`: the holder proof. When the issuer proof failed, the holder proof
      *   cannot be checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse

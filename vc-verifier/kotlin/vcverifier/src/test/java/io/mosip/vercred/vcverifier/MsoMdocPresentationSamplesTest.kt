@@ -46,10 +46,9 @@ internal class MsoMdocPresentationSamplesTest {
         "doctype-mismatch, ERR_INVALID_DOC_TYPE, ERR_HOLDER_PROOF_NOT_CHECKED",
         "tampered-element, ERR_LIKELY_TAMPERED, ERR_HOLDER_PROOF_NOT_CHECKED",
         "invalid-issuer-signature, ERR_SIGNATURE_VERIFICATION_FAILED, ERR_HOLDER_PROOF_NOT_CHECKED",
-        // Document structure
-        "missing-device-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
-        "missing-issuer-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
-        // DeviceResponse structure
+        // DeviceResponse and document structure
+        "missing-device-signed, -, ERR_INVALID_DEVICE_RESPONSE",
+        "missing-issuer-signed, -, ERR_INVALID_DEVICE_RESPONSE",
         // More than one document is rejected, also when every document is valid
         "two-valid-documents, -, ERR_INVALID_DEVICE_RESPONSE",
         "two-documents-second-tampered, -, ERR_INVALID_DEVICE_RESPONSE",

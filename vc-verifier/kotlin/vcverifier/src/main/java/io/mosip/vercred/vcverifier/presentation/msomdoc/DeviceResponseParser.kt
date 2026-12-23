@@ -1,9 +1,11 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
+package io.mosip.vercred.vcverifier.presentation.msomdoc
 
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DOCUMENT
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_SIGNED
@@ -22,24 +24,26 @@ internal class ReceivedDeviceResponse(
 )
 
 /**
- * One `Document` as received. A part is null when it is missing or of the wrong type. The bytes are
- * also null when the document, `issuerSigned` or `deviceSigned` repeats a key, because the decoded
- * value could then differ from the bytes that are hashed or signed.
+ * One `Document = { docType, issuerSigned, deviceSigned }` as received.
  *
  * @param issuerSignedBytes the encoded `IssuerSigned`, whose IssuerSignedItemBytes are hashed as received.
- * @param deviceNameSpacesBytes the encoded `DeviceNameSpacesBytes` (#6.24(bstr)), signed as received.
+ * @param deviceNameSpacesBytes the encoded `DeviceNameSpacesBytes` (#6.24(bstr)), signed as received;
+ *   null when `deviceSigned` has no `nameSpaces`.
  */
 internal class ReceivedDocument(
-    val docType: String?,
-    val issuerSigned: Map?,
-    val issuerSignedBytes: ByteArray?,
-    val deviceSigned: Map?,
+    val docType: String,
+    val issuerSigned: Map,
+    val issuerSignedBytes: ByteArray,
+    val deviceSigned: Map,
     val deviceNameSpacesBytes: ByteArray?,
 )
 
 /**
  * Reads an ISO 18013-5 `DeviceResponse`. It only reads data: the rules are checked by
- * [MsoMdocPresentationVerifier]. Indefinite-length encoding is rejected by [CborByteScanner].
+ * [MsoMdocPresentationVerifier]. It throws [ValidationException] when the data cannot be read:
+ * not CBOR, a document without its parts, or a repeated map key (the decoded value could then
+ * differ from the bytes that are hashed or signed). Indefinite-length encoding is rejected by
+ * [CborByteScanner].
  */
 internal class DeviceResponseParser {
     private val logger = Logger.getLogger(DeviceResponseParser::class.java.name)
@@ -82,41 +86,42 @@ internal class DeviceResponseParser {
 
     private fun parseDocument(documentBytes: ByteArray): ReceivedDocument {
         // Part of a DeviceResponse that already decoded, so it decodes on its own.
-        val document = BoundedCborDecoder.decode(documentBytes).single()
+        val document = BoundedCborDecoder.decode(documentBytes).single() as? Map ?: throw invalidDocument()
+        val docType = (document.getOrNull(DOC_TYPE) as? UnicodeString)?.string
+        val issuerSigned = document.getOrNull(ISSUER_SIGNED) as? Map
+        val deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map
+        if (docType == null || issuerSigned == null || deviceSigned == null) throw invalidDocument()
+
+        // The raw bytes, and no repeated key in the document, issuerSigned, deviceSigned or deviceAuth.
         var issuerSignedBytes: ByteArray? = null
         var deviceNameSpacesBytes: ByteArray? = null
         try {
             val scanner = CborByteScanner(documentBytes)
-            forEachTextKeyIfMap(scanner) { key ->
+            forEachTextKey(scanner) { key ->
                 when (key) {
                     ISSUER_SIGNED -> {
                         val bytes = scanner.takeItemBytes()
-                        // Only checks that no key repeats; the keys are checked by the verifier.
-                        forEachTextKeyIfMap(CborByteScanner(bytes)) { false }
+                        forEachTextKey(CborByteScanner(bytes)) { false }
                         issuerSignedBytes = bytes
-                        true
                     }
-                    DOCUMENT_DEVICE_SIGNED -> {
-                        forEachTextKeyIfMap(scanner) { deviceSignedKey ->
-                            if (deviceSignedKey != NAME_SPACES) return@forEachTextKeyIfMap false
-                            deviceNameSpacesBytes = scanner.takeItemBytes()
-                            true
+                    DOCUMENT_DEVICE_SIGNED -> forEachTextKey(scanner) { deviceSignedKey ->
+                        when (deviceSignedKey) {
+                            NAME_SPACES -> deviceNameSpacesBytes = scanner.takeItemBytes()
+                            DEVICE_SIGNED_DEVICE_AUTH -> forEachTextKeyIfMap(scanner) { false }
                         }
-                        true
+                        deviceSignedKey == NAME_SPACES || deviceSignedKey == DEVICE_SIGNED_DEVICE_AUTH
                     }
-                    else -> false
                 }
+                key == ISSUER_SIGNED || key == DOCUMENT_DEVICE_SIGNED
             }
         } catch (exception: IllegalArgumentException) {
-            logger.warning("Document repeats a key")
-            issuerSignedBytes = null
-            deviceNameSpacesBytes = null
+            throw invalidDocument()
         }
         return ReceivedDocument(
-            docType = (document.getOrNull(DOC_TYPE) as? UnicodeString)?.string,
-            issuerSigned = document.getOrNull(ISSUER_SIGNED) as? Map,
-            issuerSignedBytes = issuerSignedBytes,
-            deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map,
+            docType = docType,
+            issuerSigned = issuerSigned,
+            issuerSignedBytes = issuerSignedBytes ?: throw invalidDocument(),
+            deviceSigned = deviceSigned,
             deviceNameSpacesBytes = deviceNameSpacesBytes,
         )
     }
@@ -129,7 +134,7 @@ internal class DeviceResponseParser {
     /**
      * Walks a map. For each text key, [onKey] either reads the value and returns true, or returns
      * false so the value is skipped. Non-text keys and their values are skipped. A repeated text key
-     * throws [IllegalArgumentException].
+     * throws [ValidationException].
      */
     private fun forEachTextKey(scanner: CborByteScanner, onKey: (String) -> Boolean) {
         val seen = mutableSetOf<String>()
@@ -140,10 +145,18 @@ internal class DeviceResponseParser {
                 return@repeat
             }
             val key = scanner.readTextString()
-            // The key comes from the wallet, so it is not in the message (which is logged).
-            require(seen.add(key)) { "repeated map key" }
+            if (!seen.add(key)) {
+                // The key comes from the wallet, so it is not logged.
+                logger.warning("DeviceResponse repeats a map key")
+                throw ValidationException(ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY, ERROR_CODE_INVALID_DEVICE_RESPONSE)
+            }
             if (!onKey(key)) scanner.skipItem()
         }
+    }
+
+    private fun invalidDocument(): ValidationException {
+        logger.warning("Document is malformed")
+        return ValidationException(ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE)
     }
 
     private fun invalidDeviceResponse(detail: String): ValidationException {

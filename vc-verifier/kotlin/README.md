@@ -1148,7 +1148,7 @@ The issuer proof of the document returns the mso_mdoc VC error codes above in
 | device-signed element not allowed by `keyAuthorizations`      | ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT  |
 | holder proof not checked, because the issuer proof of the document failed | ERR_HOLDER_PROOF_NOT_CHECKED |
 
-For other unexpected exceptions in a document, error code will be `ERR_SIGNATURE_VERIFICATION_FAILED`
+For other unexpected exceptions, error code will be `ERR_SIGNATURE_VERIFICATION_FAILED`
 
 See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md#checks)
 for each check.
