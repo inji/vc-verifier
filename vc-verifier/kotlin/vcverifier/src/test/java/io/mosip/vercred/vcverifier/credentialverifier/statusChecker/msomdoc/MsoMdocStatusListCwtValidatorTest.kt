@@ -1,39 +1,40 @@
-package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc
+package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc
 
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_EXPIRED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_NOT_ACTIVE
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_INVALID_SIGNATURE
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_MALFORMED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_URI_MISMATCH
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PROFILE_UNSUPPORTED
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures.STATUS_URI
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_EXPIRED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_INVALID_SIGNATURE
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_MALFORMED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_NOT_ACTIVE
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_URI_MISMATCH
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PROFILE_UNSUPPORTED
+import io.mosip.vercred.vcverifier.exception.MsoMdocStatusCheckException
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures.STATUS_URI
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class MdocStatusListCwtValidatorTest {
+class MsoMdocStatusListCwtValidatorTest {
 
-    private val validator = MdocStatusListCwtValidator()
-    private val issuerCertificate = MdocStatusListFixtures.keyMaterial.certificate
+    private val validator = MsoMdocStatusListCwtValidator()
+    private val issuerCertificate = MsoMdocStatusListFixtures.keyMaterial.certificate
 
     @Test
     fun `valid CWT returns bits lst and ttl`() {
-        val cwt = MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0))
+        val cwt = MsoMdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0))
 
         val validated = validate(cwt)
 
         assertEquals(1, validated.bits)
         assertTrue(validated.compressedLst.isNotEmpty())
-        assertEquals(MdocStatusListFixtures.TTL_SECONDS, validated.ttlSeconds)
+        assertEquals(MsoMdocStatusListFixtures.TTL_SECONDS, validated.ttlSeconds)
     }
 
     @Test
     fun `ttl is not treated as expiry`() {
-        val cwt = MdocStatusListFixtures.statusListCwt(
+        val cwt = MsoMdocStatusListFixtures.statusListCwt(
             bits = 1,
             valuesAtIndex = intArrayOf(0),
             ttlSeconds = 1
@@ -46,9 +47,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `zero ttl is malformed`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     ttlSeconds = 0
@@ -60,7 +61,7 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `missing ttl is allowed`() {
-        val cwt = MdocStatusListFixtures.statusListCwt(
+        val cwt = MsoMdocStatusListFixtures.statusListCwt(
             bits = 1,
             valuesAtIndex = intArrayOf(0),
             ttlSeconds = null
@@ -73,9 +74,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `wrong typ is malformed`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     typ = "application/cwt"
@@ -88,7 +89,7 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `deeply nested CBOR is malformed`() {
         val nested = ByteArray(50_000) { 0x81.toByte() } + byteArrayOf(0x00)
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(nested)
         }
         assertEquals(STATUS_LIST_MALFORMED, exception.errorCode)
@@ -96,9 +97,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `untagged CWT is malformed`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.signCwt(
+                MsoMdocStatusListFixtures.signCwt(
                     claims = co.nstant.`in`.cbor.model.Map(),
                     tag = 0
                 )
@@ -109,9 +110,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `bad signature fails`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     corruptSignature = true
@@ -123,12 +124,12 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `wrong sub fails`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
-                    uri = MdocStatusListFixtures.WRONG_STATUS_URI
+                    uri = MsoMdocStatusListFixtures.WRONG_STATUS_URI
                 )
             )
         }
@@ -138,7 +139,7 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `missing exp is allowed`() {
         val validated = validate(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 exp = null
@@ -151,11 +152,11 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `nbf in the future is not active`() {
         val now = 1_000L
-        val validatorAtNow = MdocStatusListCwtValidator(nowSeconds = { now })
+        val validatorAtNow = MsoMdocStatusListCwtValidator(nowSeconds = { now })
 
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validatorAtNow.validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     nbf = 2_000L,
@@ -171,10 +172,10 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `nbf equal to now is valid`() {
         val now = 2_000L
-        val validatorAtNow = MdocStatusListCwtValidator(nowSeconds = { now })
+        val validatorAtNow = MsoMdocStatusListCwtValidator(nowSeconds = { now })
 
         val validated = validatorAtNow.validate(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 nbf = now,
@@ -190,7 +191,7 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `missing nbf is allowed`() {
         val validated = validate(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 nbf = null
@@ -203,11 +204,11 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `exp equal to now is expired`() {
         val now = 1_700_000_100L
-        val validatorAtNow = MdocStatusListCwtValidator(nowSeconds = { now })
+        val validatorAtNow = MsoMdocStatusListCwtValidator(nowSeconds = { now })
 
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validatorAtNow.validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     exp = now
@@ -221,12 +222,12 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `expired CWT fails`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
-                    exp = MdocStatusListFixtures.EXPIRED_EXP
+                    exp = MsoMdocStatusListFixtures.EXPIRED_EXP
                 )
             )
         }
@@ -236,7 +237,7 @@ class MdocStatusListCwtValidatorTest {
     @Test
     fun `x5chain in the protected header is accepted`() {
         val validated = validate(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 x5chainInProtectedHeader = true
@@ -247,9 +248,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `missing x5chain is untrusted`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     includeX5chain = false
@@ -261,10 +262,10 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `CWT signed by a different key is untrusted even when the signature verifies`() {
-        val attacker = MdocStatusListFixtures.generateKeyMaterial()
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val attacker = MsoMdocStatusListFixtures.generateKeyMaterial()
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     keyMaterial = attacker
@@ -276,9 +277,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `bits that wrap to a supported Int are unsupported`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 1,
                     valuesAtIndex = intArrayOf(0),
                     bitsClaim = (1L shl 32) + 1L
@@ -290,9 +291,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `bits 4 is unsupported`() {
-        val exception = assertThrows(MdocStatusCheckException::class.java) {
+        val exception = assertThrows(MsoMdocStatusCheckException::class.java) {
             validate(
-                MdocStatusListFixtures.statusListCwt(
+                MsoMdocStatusListFixtures.statusListCwt(
                     bits = 4,
                     valuesAtIndex = intArrayOf(0)
                 )
@@ -303,9 +304,9 @@ class MdocStatusListCwtValidatorTest {
 
     @Test
     fun `CWT signer certificate issued by the mDoc issuer is authorized`() {
-        val statusSigner = MdocStatusListFixtures.keyMaterialIssuedBy()
+        val statusSigner = MsoMdocStatusListFixtures.keyMaterialIssuedBy()
         val validated = validate(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 keyMaterial = statusSigner

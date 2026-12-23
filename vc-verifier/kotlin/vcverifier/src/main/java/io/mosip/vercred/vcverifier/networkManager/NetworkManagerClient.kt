@@ -1,6 +1,6 @@
 package io.mosip.vercred.vcverifier.networkManager
 
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.MAX_STATUS_LIST_BYTES
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.MAX_STATUS_LIST_BYTES
 import io.mosip.vercred.vcverifier.exception.NetworkManagerClientExceptions
 import io.mosip.vercred.vcverifier.utils.Util
 import okhttp3.FormBody

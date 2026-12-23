@@ -1,4 +1,4 @@
-package testutils
+package io.mosip.vercred.vcverifier.testHelpers
 
 import co.nstant.`in`.cbor.CborEncoder
 import co.nstant.`in`.cbor.model.Array as CborArray

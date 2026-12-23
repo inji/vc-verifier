@@ -1,9 +1,10 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl
+package io.mosip.vercred.vcverifier.credentialverifier.validator
 
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALUE_DIGESTS
 import co.nstant.`in`.cbor.model.Array as CborArray
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem

@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl
+package io.mosip.vercred.vcverifier.credentialverifier.verifier
 
 import co.nstant.`in`.cbor.model.Map
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DS_CERT_EKU
@@ -11,11 +11,14 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DS_CERT_SUBJECT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUING_JURISDICTION
+import io.mosip.vercred.vcverifier.constants.MdlConstants.ISSUING_COUNTRY
+import io.mosip.vercred.vcverifier.constants.MdlConstants.ISSUING_JURISDICTION
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_DS_EKU
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.EXTENDED_KEY_USAGE_OID
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.KEY_USAGE_DIGITAL_SIGNATURE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.KEY_USAGE_OID
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.EXTENDED_KEY_USAGE_OID
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.KEY_USAGE_DIGITAL_SIGNATURE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.KEY_USAGE_OID
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypeVerifier
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.elementText
 import io.mosip.vercred.vcverifier.exception.ValidationException
@@ -34,9 +37,9 @@ import javax.security.auth.x500.X500Principal
  *   strict mDL profile only)
  * - issuing_country vs the DS certificate C, issuing_jurisdiction vs the DS certificate ST
  *
- * Runs only for docType org.iso.18013.5.1.mDL (chosen by MdocDocTypes).
+ * Runs only for docType org.iso.18013.5.1.mDL (chosen by MsoMdocDocTypes).
  */
-internal object MdlVerifier : MdocDocTypeVerifier {
+internal object MdlVerifier : MsoMdocDocTypeVerifier {
 
     private val logger = Logger.getLogger(MdlVerifier::class.java.name)
 

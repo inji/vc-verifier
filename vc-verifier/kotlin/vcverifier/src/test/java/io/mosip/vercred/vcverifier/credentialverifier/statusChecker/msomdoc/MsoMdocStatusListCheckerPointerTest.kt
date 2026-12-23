@@ -1,17 +1,17 @@
-package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc
+package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc
 
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.NegativeInteger
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_REFERENCE_MALFORMED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_REFERENCE_MALFORMED
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class MdocStatusListCheckerPointerTest {
+class MsoMdocStatusListCheckerPointerTest {
 
-    private val checker = MdocStatusListChecker()
+    private val checker = MsoMdocStatusListChecker()
 
     @Test
     fun `missing status is absent`() {
