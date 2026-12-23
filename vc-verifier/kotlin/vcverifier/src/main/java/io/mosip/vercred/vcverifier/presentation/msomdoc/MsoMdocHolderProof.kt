@@ -25,6 +25,14 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.SECP256R1
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_AUTH_MAC
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_AUTH_SIGNATURE
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_SIGNED_DEVICE_AUTH
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.KEY_AUTHORIZATIONS_DATA_ELEMENTS
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY_INFO
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_KEY_AUTHORIZATIONS
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.COSE_ALG_HEADER_LABEL
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SUPPORTED_COSE_ALGS
@@ -54,7 +62,6 @@ private const val COSE_KEY_EC2_Y = -3L
 private const val COSE_KTY_EC2 = 2L
 private const val COSE_CRV_P256 = 1L
 private const val P256_COORDINATE_BYTES = 32
-private const val SECP256R1 = "secp256r1"
 private const val UNCOMPRESSED_POINT_PREFIX: Byte = 0x04
 
 /**

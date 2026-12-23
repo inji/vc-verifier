@@ -21,6 +21,8 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_RESPONSE_STATUS
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_RESPONSE_STATUS_OK
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_AUTH
