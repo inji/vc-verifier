@@ -44,7 +44,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SUPPORTED_COSE_ALG
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
@@ -188,8 +188,8 @@ internal class MsoMdocVerifier(
      */
     private fun verifyDsCertificateValidity(issuerCertificate: X509Certificate) {
         val now = options.currentTimeMillis()
-        if (MdocClock.isAfterNow(issuerCertificate.notBefore.time, now) ||
-            MdocClock.isBeforeNow(issuerCertificate.notAfter.time, now)
+        if (MsoMdocClock.isAfterNow(issuerCertificate.notBefore.time, now) ||
+            MsoMdocClock.isBeforeNow(issuerCertificate.notAfter.time, now)
         ) {
             logger.severe(
                 "DS certificate is outside its validity period " +

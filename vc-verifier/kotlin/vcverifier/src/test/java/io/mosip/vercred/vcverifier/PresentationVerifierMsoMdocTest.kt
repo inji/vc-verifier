@@ -27,6 +27,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
@@ -304,6 +305,19 @@ internal class PresentationVerifierMsoMdocTest {
             assertEquals(ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS, result.proofVerificationResult.verificationMessage)
             assertTrue(result.vcResults.isEmpty())
         }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("documentsWithRepeatedIntegerKey")
+    fun `repeated integer key rejects the DeviceResponse`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        document: ByteArray,
+    ) {
+        val result = verify(generator.deviceResponse(emptyList(), rawDocuments = listOf(document)))
+
+        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.proofVerificationResult)
+        assertEquals(ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY, result.proofVerificationResult.verificationMessage)
+        assertTrue(result.vcResults.isEmpty())
     }
 
     @ParameterizedTest(name = "{0}")
@@ -936,6 +950,61 @@ internal class PresentationVerifierMsoMdocTest {
                 )
             },
         )
+
+        /** Valid documents apart from a repeated integer key, which is skipped but still must not repeat. */
+        @JvmStatic
+        fun documentsWithRepeatedIntegerKey(): List<Arguments> {
+            val parts = validDocumentParts()
+            val one = MsoMdocDeviceResponseTestDataGenerator.encode(UnsignedInteger(1))
+            // The same key encoded in its long form (0x18 0x01), so only a comparison by value catches it.
+            val oneLongForm = byteArrayOf(0x18, 0x01)
+            val zero = MsoMdocDeviceResponseTestDataGenerator.encode(UnsignedInteger(0))
+            fun deviceSigned(deviceAuth: ByteArray, vararg extra: Pair<ByteArray, ByteArray>) = mapWithKeys(
+                textKey("nameSpaces") to parts.deviceNameSpaces,
+                textKey("deviceAuth") to deviceAuth,
+                *extra,
+            )
+            return listOf(
+                Arguments.of(
+                    "document",
+                    mapWithKeys(
+                        textKey("docType") to parts.docType,
+                        textKey("issuerSigned") to parts.issuerSigned,
+                        textKey("deviceSigned") to parts.deviceSigned,
+                        one to zero,
+                        one to zero,
+                    )
+                ),
+                Arguments.of(
+                    "deviceSigned",
+                    mapWithKeys(
+                        textKey("docType") to parts.docType,
+                        textKey("issuerSigned") to parts.issuerSigned,
+                        textKey("deviceSigned") to deviceSigned(parts.deviceAuth, one to zero, oneLongForm to zero),
+                    )
+                ),
+                Arguments.of(
+                    "deviceAuth",
+                    mapWithKeys(
+                        textKey("docType") to parts.docType,
+                        textKey("issuerSigned") to parts.issuerSigned,
+                        textKey("deviceSigned") to deviceSigned(
+                            mapWithKeys(
+                                textKey("deviceSignature") to parts.deviceSignature,
+                                one to zero,
+                                one to zero,
+                            )
+                        ),
+                    )
+                ),
+            )
+        }
+
+        private fun textKey(key: String) = MsoMdocDeviceResponseTestDataGenerator.encode(UnicodeString(key))
+
+        /** Encodes a map from encoded keys and values, so a key may repeat. */
+        private fun mapWithKeys(vararg entries: Pair<ByteArray, ByteArray>): ByteArray =
+            entries.fold(byteArrayOf((0xa0 + entries.size).toByte())) { bytes, (key, value) -> bytes + key + value }
 
         /** The encoded parts of a document that verifies for [DEFAULT_SESSION]. */
         private class DocumentParts(

@@ -1,5 +1,6 @@
 package io.mosip.vercred.vcverifier.presentation.msomdoc
 
+import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
@@ -133,25 +134,30 @@ internal class DeviceResponseParser {
 
     /**
      * Walks a map. For each text key, [onKey] either reads the value and returns true, or returns
-     * false so the value is skipped. Non-text keys and their values are skipped. A repeated text key
-     * throws [ValidationException].
+     * false so the value is skipped. Non-text keys and their values are skipped. Any repeated key,
+     * text or not, throws [ValidationException].
      */
     private fun forEachTextKey(scanner: CborByteScanner, onKey: (String) -> Boolean) {
-        val seen = mutableSetOf<String>()
+        val seenText = mutableSetOf<String>()
+        // Other keys are compared by decoded value, so two encodings of one key still count as a repeat.
+        val seenOther = mutableSetOf<DataItem>()
         repeat(scanner.readMapSize()) {
             if (scanner.peekMajor() != MAJOR_TEXT_STRING) {
-                scanner.skipItem()
+                val key = BoundedCborDecoder.decode(scanner.takeItemBytes()).single()
+                if (!seenOther.add(key)) throw repeatedKey()
                 scanner.skipItem()
                 return@repeat
             }
             val key = scanner.readTextString()
-            if (!seen.add(key)) {
-                // The key comes from the wallet, so it is not logged.
-                logger.warning("DeviceResponse repeats a map key")
-                throw ValidationException(ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-            }
+            if (!seenText.add(key)) throw repeatedKey()
             if (!onKey(key)) scanner.skipItem()
         }
+    }
+
+    private fun repeatedKey(): ValidationException {
+        // The key comes from the wallet, so it is not logged.
+        logger.warning("DeviceResponse repeats a map key")
+        return ValidationException(ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY, ERROR_CODE_INVALID_DEVICE_RESPONSE)
     }
 
     private fun invalidDocument(): ValidationException {

@@ -13,7 +13,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_
 import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
 import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_REFERENCE_MALFORMED
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
-import io.mosip.vercred.vcverifier.data.MdocCredentialStatus
+import io.mosip.vercred.vcverifier.data.MsoMdocCredentialStatus
 import io.mosip.vercred.vcverifier.data.MsoStatusPointer
 import io.mosip.vercred.vcverifier.exception.MsoMdocStatusCheckException
 import io.mosip.vercred.vcverifier.networkManager.HttpMethod.GET
@@ -84,9 +84,9 @@ class MsoMdocStatusListChecker(
             val status = bitReader.readStatus(validated.compressedLst, validated.bits, pointer.idx)
             logger.info("mDoc status check completed")
             when (status) {
-                MdocCredentialStatus.INVALID -> logger.warning("mDoc credential is revoked")
-                MdocCredentialStatus.SUSPENDED -> logger.warning("mDoc credential is suspended")
-                MdocCredentialStatus.VALID -> Unit
+                MsoMdocCredentialStatus.INVALID -> logger.warning("mDoc credential is revoked")
+                MsoMdocCredentialStatus.SUSPENDED -> logger.warning("mDoc credential is suspended")
+                MsoMdocCredentialStatus.VALID -> Unit
             }
             MsoMdocStatusResults.statusResult(status, validated.bits)
         } catch (exception: MsoMdocStatusCheckException) {
