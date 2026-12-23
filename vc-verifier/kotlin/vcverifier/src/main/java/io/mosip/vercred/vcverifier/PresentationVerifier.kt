@@ -716,7 +716,8 @@ class PresentationVerifier {
 
     /**
      * [verifyDeviceResponse], plus the status list (revocation / suspension) check when the issuer
-     * proof verified; `credentialStatus` is empty otherwise. The status does not
+     * proof verified. `credentialStatus` is empty when it was not checked, when the MSO has no status
+     * list, or when no result matches [statusPurposeList]. The status does not
      * change the verification results, so check both.
      *
      * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.

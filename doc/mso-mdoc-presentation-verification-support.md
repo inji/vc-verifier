@@ -44,9 +44,9 @@ not let it surface as a server error.
 `statusPurposeList`, and returns `PresentationResultWithCredentialStatusV2`. It also checks the MSO status
 list when the issuer proof verified. HAIP 1.0 verifiers need this. The status does **not**
 change the verification results: a revoked mDL whose proofs verify is still `true`, so check each
-`vcResults` entry's `credentialStatus` too. An empty `credentialStatus` means no status list was checked
-(the issuer proof failed, or the MSO has no status list); it does not mean the status is valid, so handle
-it as your status policy requires.
+`vcResults` entry's `credentialStatus` too. An empty `credentialStatus` means no result for a requested
+purpose was returned: the issuer proof failed, the MSO has no status list, or the result is for a purpose
+not in `statusPurposeList`. It does not mean the status is valid, so handle it as your status policy requires.
 
 ## What the caller must still check
 
