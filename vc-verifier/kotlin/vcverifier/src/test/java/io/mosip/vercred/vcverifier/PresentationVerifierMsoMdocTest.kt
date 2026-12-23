@@ -8,7 +8,9 @@ import co.nstant.`in`.cbor.model.SimpleValue
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mockk.every
+import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
 import io.mockk.verify as verifyCalls
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_DEVICE_RESPONSE_STATUS
@@ -23,9 +25,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_ELEMENT_VALUE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocDeviceKey
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocHolderProof
 import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
 import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
@@ -587,6 +590,42 @@ internal class PresentationVerifierMsoMdocTest {
         assertEquals(ERROR_CODE_INVALID_DEVICE_AUTH, verify(response).verificationResult.verificationErrorCode)
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsupportedCriticalHeaders")
+    fun `deviceSignature with a critical header that is not supported is rejected`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        protectedHeader: CborMap,
+        unprotectedHeader: CborMap,
+    ) {
+        // Signed as sent, so only the crit check can fail it.
+        val response = generator.deviceResponse(listOf(document {
+            DocumentSpec(
+                it,
+                deviceKey,
+                encodedProtectedHeader = generator.encode(protectedHeader),
+                unprotectedHeader = unprotectedHeader,
+            )
+        }))
+
+        val holderProof = verify(response).documentResults.single().holderProofResult!!
+
+        assertFalse(holderProof.verificationStatus)
+        assertEquals(ERROR_CODE_INVALID_DEVICE_AUTH, holderProof.verificationErrorCode)
+        assertEquals(ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT, holderProof.verificationMessage)
+    }
+
+    @Test
+    fun `deviceSignature whose crit lists only alg passes`() {
+        val protectedHeader = coseHeader(1L to NegativeInteger(-7), 2L to coseLabels(1))
+        val response = generator.deviceResponse(listOf(document {
+            DocumentSpec(it, deviceKey, encodedProtectedHeader = generator.encode(protectedHeader))
+        }))
+
+        val result = verify(response)
+
+        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
+    }
+
     @Test
     fun `document errors are returned for a document that failed`() {
         val errors = CborMap().apply {
@@ -637,11 +676,26 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
+    fun `documentErrors are returned when the DeviceResponse is rejected`() {
+        val documentErrors = CborArray().apply {
+            add(CborMap().apply { put(UnicodeString("org.iso.18013.5.1.mDL"), UnsignedInteger(0)) })
+        }
+
+        val result = verify(generator.deviceResponse(listOf(document()), status = 10, documentErrors = documentErrors))
+
+        assertEquals(ERROR_CODE_DEVICE_RESPONSE_STATUS, result.verificationResult.verificationErrorCode)
+        assertTrue(result.documentResults.isEmpty())
+        assertEquals(listOf(MsoMdocDocumentError("org.iso.18013.5.1.mDL", 0)), result.documentErrors)
+    }
+
+    @Test
     fun `unexpected exception fails only its own document`() {
         val response = generator.deviceResponse(listOf(document(), document()))
-        mockkObject(MdocDeviceKey)
+        mockkConstructor(MdocHolderProof::class)
         try {
-            every { MdocDeviceKey.toPublicKey(any()) } returns deviceKey.public andThenThrows IllegalStateException("boom")
+            every {
+                anyConstructed<MdocHolderProof>().toPublicKey(any())
+            } returns deviceKey.public andThenThrows IllegalStateException("boom")
 
             val result = verify(response)
 
@@ -650,7 +704,7 @@ internal class PresentationVerifierMsoMdocTest {
             assertFalse(result.documentResults[1].verificationResult.verificationStatus)
             assertEquals(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE, result.documentResults[1].docType)
         } finally {
-            unmockkObject(MdocDeviceKey)
+            unmockkConstructor(MdocHolderProof::class)
         }
     }
 
@@ -844,6 +898,20 @@ internal class PresentationVerifierMsoMdocTest {
             },
             validDocumentParts().let { parts ->
                 Arguments.of(
+                    "issuerSigned repeats a key",
+                    mapWithEntries(
+                        "docType" to parts.docType,
+                        "issuerSigned" to mapWithEntries(
+                            "nameSpaces" to parts.issuerNameSpaces,
+                            "issuerAuth" to parts.issuerAuth,
+                            "issuerAuth" to parts.issuerAuth,
+                        ),
+                        "deviceSigned" to parts.deviceSigned,
+                    )
+                )
+            },
+            validDocumentParts().let { parts ->
+                Arguments.of(
                     "deviceSigned repeats a key",
                     mapWithEntries(
                         "docType" to parts.docType,
@@ -862,6 +930,8 @@ internal class PresentationVerifierMsoMdocTest {
         private class DocumentParts(
             val docType: ByteArray,
             val issuerSigned: ByteArray,
+            val issuerNameSpaces: ByteArray,
+            val issuerAuth: ByteArray,
             val deviceSigned: ByteArray,
             val deviceNameSpaces: ByteArray,
             val deviceAuth: ByteArray,
@@ -874,12 +944,37 @@ internal class PresentationVerifierMsoMdocTest {
             val response = Base64.getUrlDecoder().decode(generator.deviceResponse(listOf(DocumentSpec(issuerSigned, key))))
             val documents = (CborDecoder.decode(response).single() as CborMap).get(UnicodeString("documents")) as CborArray
             val deviceSigned = (documents.dataItems.single() as CborMap).get(UnicodeString("deviceSigned")) as CborMap
+            val issuerSignedMap = CborDecoder.decode(issuerSigned).single() as CborMap
             return DocumentParts(
                 docType = generator.encode(UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE)),
                 issuerSigned = issuerSigned,
+                issuerNameSpaces = generator.encode(issuerSignedMap.get(UnicodeString("nameSpaces"))),
+                issuerAuth = generator.encode(issuerSignedMap.get(UnicodeString("issuerAuth"))),
                 deviceSigned = generator.encode(deviceSigned),
                 deviceNameSpaces = generator.encode(deviceSigned.get(UnicodeString("nameSpaces"))),
                 deviceAuth = generator.encode(deviceSigned.get(UnicodeString("deviceAuth"))),
+            )
+        }
+
+        /** A COSE header map with integer labels. */
+        private fun coseHeader(vararg entries: Pair<Long, DataItem>) = CborMap().apply {
+            entries.forEach { (label, value) -> put(if (label < 0) NegativeInteger(label) else UnsignedInteger(label), value) }
+        }
+
+        private fun coseLabels(vararg labels: Long) = CborArray().apply { labels.forEach { add(UnsignedInteger(it)) } }
+
+        @JvmStatic
+        fun unsupportedCriticalHeaders(): List<Arguments> {
+            val alg = 1L to NegativeInteger(-7)
+            return listOf(
+                Arguments.of(
+                    "crit lists a header that is not understood",
+                    coseHeader(alg, 2L to coseLabels(99), 99L to UnsignedInteger(0)),
+                    CborMap(),
+                ),
+                Arguments.of("crit is empty", coseHeader(alg, 2L to coseLabels()), CborMap()),
+                Arguments.of("crit is not an array", coseHeader(alg, 2L to UnsignedInteger(1)), CborMap()),
+                Arguments.of("crit is in the unprotected header", coseHeader(alg), coseHeader(2L to coseLabels(1))),
             )
         }
 

@@ -16,7 +16,8 @@ package io.mosip.vercred.vcverifier.data
  *   DeviceResponse could not be read. Several documents are accepted: a caller whose profile allows
  *   one per `vp_token` entry (HAIP 1.0, or DCQL `multiple: false`) must reject a size above 1.
  * @param documentErrors the `documentErrors` of the DeviceResponse: documents the wallet could not
- *   return. Sent by the wallet unsigned, so use it for diagnosis only.
+ *   return. Sent by the wallet unsigned, so use it for diagnosis only. Returned whenever the
+ *   DeviceResponse could be decoded, also when it is rejected.
  */
 data class MsoMdocPresentationVerificationResult(
     val verificationResult: VerificationResult,
@@ -70,8 +71,8 @@ data class MsoMdocDocumentResultWithCredentialStatus(
  *   [issuerSignedClaims]: the issuer-signed value takes precedence, so do not let a merge of the two
  *   overwrite it.
  * @param elementErrors the `errors` of the document, as `{ namespace: { element: error code } }`:
- *   elements the wallet could not return. Unsigned, so use it for diagnosis only. Filled only when
- *   [verificationResult] is successful.
+ *   elements the wallet could not return. Unsigned, so use it for diagnosis only. Returned for a
+ *   failed document too, whenever the document could be read.
  */
 data class MsoMdocDocumentVerificationResult(
     val docType: String?,

@@ -53,6 +53,9 @@ need this. The status does **not** change `verificationResult`: a revoked mDL wh
 - **Who signed an element.** One element can be both issuer-signed and device-signed (with
   `keyAuthorizations`). The issuer-signed value takes precedence. If you merge the two maps, never let
   `deviceSignedClaims` overwrite `issuerSignedClaims`.
+- **Removed elements.** `deviceSignature` does not cover `issuerSigned`, so an issuer-signed element removed
+  after signing cannot be detected: it looks like an element the holder chose not to disclose. Check that every
+  element you requested is in the result.
 - **Expiry and status.** See [Result](#result) and [With credential status](#with-credential-status).
 
 ## Checks
@@ -82,7 +85,7 @@ need this. The status does **not** change `verificationResult`: a revoked mDL wh
 | Device key | MSO `deviceKeyInfo.deviceKey` is an EC2 P-256 COSE_Key on the curve | `ERR_INVALID_DEVICE_KEY` |
 | `deviceAuth` | `deviceMac` only | `ERR_UNSUPPORTED_DEVICE_AUTH` |
 | `deviceAuth` | exactly one of `deviceSignature` / `deviceMac` | `ERR_INVALID_DEVICE_AUTH` |
-| `deviceSignature` | COSE_Sign1, `alg` ES256 in the protected header, payload null (detached) | `ERR_INVALID_DEVICE_AUTH` |
+| `deviceSignature` | COSE_Sign1, `alg` ES256 in the protected header, payload null (detached); `crit`, if present, is in the protected header and lists only `alg` | `ERR_INVALID_DEVICE_AUTH` |
 | Signature | verifies with the device key over `DeviceAuthenticationBytes` (below) | `ERR_INVALID_DEVICE_SIGNATURE` |
 | `deviceSigned.nameSpaces` | tag-24 `DeviceNameSpaces`, at least one element per namespace, no repeated keys | `ERR_INVALID_DEVICE_RESPONSE` |
 | Device-signed elements | each allowed by MSO `keyAuthorizations` (whole namespace, or the element) | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |

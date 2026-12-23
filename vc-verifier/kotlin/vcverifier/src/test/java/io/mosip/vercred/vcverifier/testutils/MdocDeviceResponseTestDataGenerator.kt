@@ -57,6 +57,7 @@ internal object MdocDeviceResponseTestDataGenerator {
         val errors: DataItem? = null,
         /** Replaces the encoded protected header `{1: alg}`, e.g. with one that repeats a key. */
         val encodedProtectedHeader: ByteArray? = null,
+        val unprotectedHeader: CborMap = CborMap(),
     )
 
     fun newDeviceKeyPair(): KeyPair =
@@ -182,7 +183,7 @@ internal object MdocDeviceResponseTestDataGenerator {
             fixedWidth((sequence.getObjectAt(1) as ASN1Integer).positiveValue)
         return CborArray().apply {
             add(ByteString(protectedHeader))
-            add(CborMap())
+            add(spec.unprotectedHeader)
             add(SimpleValue.NULL) // detached payload
             add(ByteString(signature))
             spec.deviceSignatureTag?.let { setTag(it) }

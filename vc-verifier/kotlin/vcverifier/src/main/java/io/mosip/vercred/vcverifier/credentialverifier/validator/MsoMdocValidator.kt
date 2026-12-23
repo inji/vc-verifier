@@ -62,9 +62,10 @@ class MsoMdocValidator(
     fun validate(credential: String): Boolean {
         try {
             // The credential shape (A/B/C) only decides where IssuerSigned is found;
-            // every MSO check applies to all shapes.
-            val credentialData = MsoMdocVerifiableCredential(options)
-                .parse(credential, captureRawNameSpaces = false).second
+            // every MSO check below applies to all shapes.
+            val (_, credentialData, _) = MsoMdocVerifiableCredential(options)
+                .parse(credential, captureRawNameSpaces = false)
+
             val mso = credentialData.mso
 
             validateMsoStructure(mso)

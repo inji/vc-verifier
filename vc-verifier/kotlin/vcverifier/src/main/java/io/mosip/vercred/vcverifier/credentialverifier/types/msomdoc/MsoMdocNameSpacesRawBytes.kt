@@ -76,8 +76,6 @@ internal object MsoMdocNameSpacesRawBytes {
     private fun readIssuerSignedNameSpaces(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val mapSize = scanner.readMapSize()
         var result: Map<String, List<ByteArray>> = emptyMap()
-        // The decoder keeps one of two repeated keys, so the raw capture rejects them.
-        val seen = mutableSetOf<String>()
         repeat(mapSize) {
             val keyMajor = scanner.peekMajor()
             if (keyMajor != 3) {
@@ -86,7 +84,6 @@ internal object MsoMdocNameSpacesRawBytes {
                 return@repeat
             }
             val key = scanner.readTextString()
-            require(seen.add(key)) { "Duplicate IssuerSigned key '$key'" }
             if (key == NAME_SPACES) {
                 result = readNameSpacesMap(scanner)
             } else {

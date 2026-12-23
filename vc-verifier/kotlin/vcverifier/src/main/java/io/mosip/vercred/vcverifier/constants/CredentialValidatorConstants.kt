@@ -254,6 +254,8 @@ object CredentialValidatorConstants {
     const val ERROR_MESSAGE_MALFORMED_DEVICE_SIGNATURE =
         "deviceSignature must be a COSE_Sign1 with a detached (null) payload"
     const val ERROR_MESSAGE_INVALID_DEVICE_SIGNATURE_ALG = "deviceSignature alg must be ES256 (-7)"
+    const val ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT =
+        "deviceSignature lists a critical header that is not supported"
     const val ERROR_MESSAGE_INVALID_DEVICE_AUTH =
         "deviceAuth must contain exactly one of deviceSignature or deviceMac"
     const val ERROR_MESSAGE_INVALID_DEVICE_NAME_SPACES =

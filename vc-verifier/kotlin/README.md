@@ -871,6 +871,35 @@ The VP proof is valid. The first VC is valid and not revoked; the second VC is e
 ```
 The VP proof is invalid. The first VC is valid and not revoked; the second VC is invalid and the status check failed due to a network error.
 
+**Verify an mso_mdoc DeviceResponse (OpenID4VP 1.0)**
+
+```kotlin
+fun verifyDeviceResponse(
+    deviceResponse: String,
+    clientId: String,
+    nonce: String,
+    jwkThumbprint: ByteArray?,
+    responseUri: String,
+    mdocStrictProfile: Boolean = false,
+): MsoMdocPresentationVerificationResult
+```
+
+* **Parameters:**
+    * `deviceResponse`: the base64url `DeviceResponse`, one `vp_token` entry for an `mso_mdoc` DCQL query.
+    * `clientId`, `nonce`, `responseUri`: the values of the authorization request, for the SessionTranscript.
+    * `jwkThumbprint`: the SHA-256 JWK thumbprint of the verifier's response encryption key, or `null` when
+      the response was not encrypted.
+    * `mdocStrictProfile`: as for `CredentialsVerifier.verify`.
+* **Returns** `MsoMdocPresentationVerificationResult`: the overall `verificationResult`, one
+  `MsoMdocDocumentVerificationResult` per document (issuer proof, holder proof and the disclosed claims), and
+  the wallet's `documentErrors`.
+
+`verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus `statusPurposeList`, and also
+returns the status list result of each document that verified.
+
+See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md)
+for the checks, the result fields and what the caller must still check.
+
 ### Supported Features Summary
 
 #### VC Format v/s features
@@ -878,7 +907,7 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | Format                    | Validation | Signature Verification | Status Check | VP Support |
 |---------------------------|------------|------------------------|--------------|------------|
 | `ldp_vc`                  | ✔️         | ✔️                     | ✔️           | ✔️         |
-| `mso_mdoc`                | ✔️         | ✔️                     | ❌            | ✔️ (OpenID4VP DeviceResponse) |
+| `mso_mdoc`                | ✔️         | ✔️                     | ✔️           | ✔️ (OpenID4VP DeviceResponse) |
 | `vc+sd-jwt` / `dc+sd-jwt` | ✔️         | ✔️                     | ❌            | ❌          |
 | `cwt_vc`                  | ✔️         | ✔️                     | ❌            | ❌          |
 | `jwt_vc_json`             | ✔️         | ✔️                     | ❌            | ❌          |
@@ -1094,6 +1123,28 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 
 For other unknown exceptions, error code will be `ERR_GENERIC`
 
+
+**mso_mdoc presentation (DeviceResponse) Error Codes**
+
+The issuer proof of each document returns the mso_mdoc VC error codes above. The DeviceResponse and the
+holder proof return:
+
+| Check                                                         | Error Code                              |
+|---------------------------------------------------------------|-----------------------------------------|
+| DeviceResponse or document cannot be read, `version` not 1.x, `issuerSigned` not `{ issuerAuth, ? nameSpaces }`, invalid `deviceSigned.nameSpaces` | ERR_INVALID_DEVICE_RESPONSE |
+| `status` not 0, or no documents                               | ERR_DEVICE_RESPONSE_STATUS              |
+| `Document.docType` differs from the MSO `docType`             | ERR_INVALID_DOC_TYPE                    |
+| MSO device key not an EC2 P-256 COSE_Key                      | ERR_INVALID_DEVICE_KEY                  |
+| `deviceAuth` or `deviceSignature` malformed, alg not ES256, unsupported `crit` | ERR_INVALID_DEVICE_AUTH |
+| `deviceMac` (not supported yet)                               | ERR_UNSUPPORTED_DEVICE_AUTH             |
+| `deviceSignature` does not verify for this session            | ERR_INVALID_DEVICE_SIGNATURE            |
+| device-signed element not allowed by `keyAuthorizations`      | ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT  |
+| element value that cannot be returned                         | ERR_UNSUPPORTED_ELEMENT_VALUE           |
+
+For other unexpected exceptions in a document, error code will be `ERR_SIGNATURE_VERIFICATION_FAILED`
+
+See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md#checks)
+for each check.
 
 **Status Check Error Codes**
 

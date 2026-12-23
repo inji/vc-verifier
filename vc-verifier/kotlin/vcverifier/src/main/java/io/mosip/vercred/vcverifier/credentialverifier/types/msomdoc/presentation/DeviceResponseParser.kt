@@ -6,6 +6,10 @@ import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_SIGNED
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
 import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
@@ -73,7 +77,7 @@ internal class DeviceResponseParser {
         try {
             val scanner = CborByteScanner(response.bytes)
             forEachTextKey(scanner) { key ->
-                if (key != DEVICE_RESPONSE_DOCUMENTS) return@forEachTextKey false
+                if (key != DOCUMENTS) return@forEachTextKey false
                 repeat(scanner.readArraySize()) { documents.add(readDocument(scanner.takeItemBytes())) }
                 true
             }
@@ -92,15 +96,16 @@ internal class DeviceResponseParser {
             val scanner = CborByteScanner(documentBytes)
             forEachTextKeyIfMap(scanner) { key ->
                 when (key) {
-                    DOCUMENT_ISSUER_SIGNED -> {
+                    ISSUER_SIGNED -> {
                         val bytes = scanner.takeItemBytes()
-                        requireNoRepeatedKey(bytes)
+                        // Only checks that no key repeats; the keys are checked by the verifier.
+                        forEachTextKeyIfMap(CborByteScanner(bytes)) { false }
                         issuerSignedBytes = bytes
                         true
                     }
                     DOCUMENT_DEVICE_SIGNED -> {
                         forEachTextKeyIfMap(scanner) { deviceSignedKey ->
-                            if (deviceSignedKey != DEVICE_SIGNED_NAME_SPACES) return@forEachTextKeyIfMap false
+                            if (deviceSignedKey != NAME_SPACES) return@forEachTextKeyIfMap false
                             deviceNameSpacesBytes = scanner.takeItemBytes()
                             true
                         }
@@ -110,22 +115,18 @@ internal class DeviceResponseParser {
                 }
             }
         } catch (exception: IllegalArgumentException) {
-            logger.warning("Document repeats a key: ${exception.message}")
+            logger.warning("Document repeats a key")
             issuerSignedBytes = null
             deviceNameSpacesBytes = null
         }
         return ReceivedDocument(
-            docType = (document.getOrNull(DOCUMENT_DOC_TYPE) as? UnicodeString)?.string,
-            issuerSigned = document.getOrNull(DOCUMENT_ISSUER_SIGNED) as? Map,
+            docType = (document.getOrNull(DOC_TYPE) as? UnicodeString)?.string,
+            issuerSigned = document.getOrNull(ISSUER_SIGNED) as? Map,
             issuerSignedBytes = issuerSignedBytes,
             deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map,
             deviceNameSpacesBytes = deviceNameSpacesBytes,
             elementErrors = readElementErrors(document),
         )
-    }
-
-    private fun requireNoRepeatedKey(mapBytes: ByteArray) {
-        forEachTextKeyIfMap(CborByteScanner(mapBytes)) { false }
     }
 
     /**
@@ -183,7 +184,8 @@ internal class DeviceResponseParser {
                 return@repeat
             }
             val key = scanner.readTextString()
-            require(seen.add(key)) { "repeated map key '$key'" }
+            // The key comes from the wallet, so it is not in the message (which is logged).
+            require(seen.add(key)) { "repeated map key" }
             if (!onKey(key)) scanner.skipItem()
         }
     }

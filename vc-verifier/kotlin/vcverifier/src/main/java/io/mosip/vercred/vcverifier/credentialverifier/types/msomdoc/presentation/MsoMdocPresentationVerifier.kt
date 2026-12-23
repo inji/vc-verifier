@@ -19,11 +19,15 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_AUTH
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MDOC_VERSION_PATTERN
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
-import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
 import io.mosip.vercred.vcverifier.data.MsoMdocDocumentResultWithCredentialStatus
 import io.mosip.vercred.vcverifier.data.MsoMdocDocumentVerificationResult
@@ -40,8 +44,8 @@ import java.util.logging.Logger
 private typealias Claims = kotlin.collections.Map<String, kotlin.collections.Map<String, Any?>>
 
 private val ISSUER_SIGNED_KEYS = setOf<DataItem>(
-    UnicodeString(ISSUER_SIGNED_ISSUER_AUTH),
-    UnicodeString(ISSUER_SIGNED_NAME_SPACES),
+    UnicodeString(ISSUER_AUTH),
+    UnicodeString(NAME_SPACES),
 )
 
 /**
@@ -56,7 +60,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     private val logger = Logger.getLogger(MsoMdocPresentationVerifier::class.java.name)
     private val parser = DeviceResponseParser()
     private val credentialsVerifier = CredentialsVerifier()
-    private val deviceSignedVerifier = DeviceSignedVerifier()
+    private val holderProof = MdocHolderProof()
 
     /** @param credential the document's `issuerSigned` as an mso_mdoc credential, when it verified. */
     private class DocumentOutcome(
@@ -86,18 +90,13 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         statusPurposes: List<String>,
     ): MsoMdocPresentationResultWithCredentialStatus {
         val outcome = verifyDeviceResponse(deviceResponse, sessionTranscript)
-        val documentResults = outcome.documents.map {
-            MsoMdocDocumentResultWithCredentialStatus(it.result, credentialStatus(it, statusPurposes))
+        val documentResults = outcome.documents.map { document ->
+            val status = document.credential?.let {
+                credentialsVerifier.getCredentialStatus(it, CredentialFormat.MSO_MDOC, statusPurposes)
+            }
+            MsoMdocDocumentResultWithCredentialStatus(document.result, status.orEmpty())
         }
         return MsoMdocPresentationResultWithCredentialStatus(outcome.result, documentResults, outcome.documentErrors)
-    }
-
-    private fun credentialStatus(
-        document: DocumentOutcome,
-        statusPurposes: List<String>,
-    ): kotlin.collections.Map<String, CredentialStatusResult> {
-        val credential = document.credential ?: return emptyMap()
-        return credentialsVerifier.getCredentialStatus(credential, CredentialFormat.MSO_MDOC, statusPurposes)
     }
 
     private fun verifyDeviceResponse(deviceResponse: String, sessionTranscript: Array): PresentationOutcome {
@@ -112,9 +111,8 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             validateDocumentsPresent(response)                  // 3b. documents is a non-empty array
             parser.readDocuments(response)
         } catch (exception: ValidationException) {
-            // documentErrors says why the wallet returned no document.
-            val noDocuments = exception.errorMessage == ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS
-            return rejected(exception, if (noDocuments) response.documentErrors else emptyList())
+            // documentErrors can say why the wallet returned no document.
+            return rejected(exception, response.documentErrors)
         }
 
         val documentOutcomes = mutableListOf<DocumentOutcome>()
@@ -122,7 +120,13 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             val outcome = try {
                 verifyDocument(index, document, sessionTranscript)
             } catch (exception: Exception) {
-                unexpectedFailure(index, document, exception)
+                logger.log(Level.WARNING, "Document $index could not be verified", exception)
+                val failure = (exception as? ValidationException)?.toResult() ?: VerificationResult(
+                    false,
+                    "$EXCEPTION_DURING_VERIFICATION${exception.message}",
+                    ERROR_CODE_VERIFICATION_FAILED
+                )
+                failed(document, failure, issuerProof = null, holderProof = null)
             }
             documentOutcomes.add(outcome)
         }
@@ -156,14 +160,14 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         val credentialData = MsoMdocVerifiableCredential().parse(credential, captureRawNameSpaces = false).second
 
         // 5. docType = MSO docType
-        if ((credentialData.mso.getOrNull(DOCUMENT_DOC_TYPE) as? UnicodeString)?.string != docType) {
+        if ((credentialData.mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != docType) {
             logger.warning("Document $index docType does not match the MSO docType")
             val mismatch = VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE)
             return failed(document, mismatch, mismatch, holderProof = null)
         }
 
         // 6. deviceSigned: the holder proof, now that the MSO (and so its deviceKey) is trusted
-        val holder = deviceSignedVerifier.verify(
+        val holder = holderProof.verify(
             deviceSigned,
             docType,
             document.deviceNameSpacesBytes,
@@ -198,7 +202,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     }
 
     private fun validateVersion(response: ReceivedDeviceResponse) {
-        val version = (response.cbor.getOrNull(DEVICE_RESPONSE_VERSION) as? UnicodeString)?.string
+        val version = (response.cbor.getOrNull(VERSION) as? UnicodeString)?.string
         if (version == null || !MDOC_VERSION_PATTERN.matches(version)) {
             throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION, ERROR_CODE_INVALID_DEVICE_RESPONSE)
         }
@@ -215,7 +219,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
 
     /** A missing `documents` is treated as empty. */
     private fun validateDocumentsPresent(response: ReceivedDeviceResponse) {
-        val documents = response.cbor.getOrNull(DEVICE_RESPONSE_DOCUMENTS)
+        val documents = response.cbor.getOrNull(DOCUMENTS)
         if (documents != null && documents !is Array) {
             throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_RESPONSE, ERROR_CODE_INVALID_DEVICE_RESPONSE)
         }
@@ -226,8 +230,8 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
 
     /** ISO 18013-5 `IssuerSigned = { ? nameSpaces, issuerAuth }` only: no wrapper shapes and no other keys. */
     private fun hasOnlyIssuerSignedKeys(issuerSigned: Map): Boolean {
-        val nameSpaces = issuerSigned.getOrNull(ISSUER_SIGNED_NAME_SPACES)
-        return issuerSigned.getOrNull(ISSUER_SIGNED_ISSUER_AUTH) is Array &&
+        val nameSpaces = issuerSigned.getOrNull(NAME_SPACES)
+        return issuerSigned.getOrNull(ISSUER_AUTH) is Array &&
             (nameSpaces == null || nameSpaces is Map) &&
             issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
     }
@@ -268,16 +272,6 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             elementErrors = document.elementErrors
         )
     )
-
-    private fun unexpectedFailure(index: Int, document: ReceivedDocument, exception: Exception): DocumentOutcome {
-        logger.log(Level.WARNING, "Document $index could not be verified", exception)
-        val failure = (exception as? ValidationException)?.toResult() ?: VerificationResult(
-            false,
-            "$EXCEPTION_DURING_VERIFICATION${exception.message}",
-            ERROR_CODE_VERIFICATION_FAILED
-        )
-        return failed(document, failure, issuerProof = null, holderProof = null)
-    }
 
     private fun rejected(
         exception: ValidationException,

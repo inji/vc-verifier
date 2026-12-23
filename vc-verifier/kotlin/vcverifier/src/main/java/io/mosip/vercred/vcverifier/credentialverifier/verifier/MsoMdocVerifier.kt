@@ -43,7 +43,6 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
@@ -78,54 +77,43 @@ internal class MsoMdocVerifier(
 
     private val logger = Logger.getLogger(MsoMdocVerifier::class.java.name)
 
-    fun verify(base64EncodedMdoc: String): Boolean = mapExceptions {
-        val (decodedCredential, credentialData, isLatest) = MsoMdocVerifiableCredential(options).parse(
-            base64EncodedMdoc
-        )
-        verifyIssuerSigned(credentialData) { mso -> verifyDocType(decodedCredential, mso, isLatest) }
-        true
-    }
-
-    private fun verifyIssuerSigned(
-        credentialData: MsoMdocCredentialData,
-        verifyOuterDocType: (Map) -> Unit = {},
-    ): List<DecodedIssuerSignedItem> {
-        val issuerSigned = credentialData.issuerSigned
-        val mobileSecurityObject = credentialData.mso
-        val issuerAuth = issuerSigned.issuerAuth
-            ?: throw SignatureVerificationException("issuerAuth is not available")
-        /**
-         * a) The DS certificate is authenticated.
-         * b) The digital signature verifies with the public key provided in the DS certificate.
-         * c) The calculated message digests are the same as the message digests stored in the MSO.
-         * d) The DocType in the MSO matches the relevant DocType in the “Documents” structure.
-         */
-
-        // The credential shape only decides where IssuerSigned was found (and the outer docType match);
-        // every other check runs the same way for shapes A, B and C.
-        verifyCertificateChain(issuerAuth)
-        verifyProtectedHeaderAlg(issuerAuth)
-        val dsCertificate = verifyDsCertificate(credentialData.issuerCertificate)
-        verifyDsCertificateKeyMatchesAlg(dsCertificate)
-        verifySignedWithinDsCertificateValidity(mobileSecurityObject, dsCertificate)
-        if (!verificationOfCoseSignature(issuerAuth, dsCertificate)) {
-            throw SignatureVerificationException("COSE signature verification failed")
-        }
-        val decodedItems = verifyValueDigests(
-            issuerSigned.namespaces,
-            issuerSigned.encodedNameSpaceItems,
-            mobileSecurityObject,
-        )
-        verifyOuterDocType(mobileSecurityObject)
-        // docType-specific checks (e.g. mDL), after the signature and digests.
-        MdocDocTypes.verifierFor(mobileSecurityObject)
-            ?.verify(decodedItems, mobileSecurityObject, dsCertificate, options)
-        return decodedItems
-    }
-
-    private fun <T> mapExceptions(check: () -> T): T {
+    fun verify(base64EncodedMdoc: String): Boolean {
         try {
-            return check()
+
+            val (decodedCredential, credentialData, isLatest) = MsoMdocVerifiableCredential(options).parse(
+                base64EncodedMdoc
+            )
+            val issuerSigned = credentialData.issuerSigned
+            val mobileSecurityObject = credentialData.mso
+            val issuerAuth = issuerSigned.issuerAuth
+                ?: throw SignatureVerificationException("issuerAuth is not available")
+            /**
+             * a) The DS certificate is authenticated.
+             * b) The digital signature verifies with the public key provided in the DS certificate.
+             * c) The calculated message digests are the same as the message digests stored in the MSO.
+             * d) The DocType in the MSO matches the relevant DocType in the “Documents” structure.
+             */
+
+            // isLatest only decides where IssuerSigned was found (and the outer docType match);
+            // every other check runs the same way for shapes A, B and C.
+            verifyCertificateChain(issuerAuth)
+            verifyProtectedHeaderAlg(issuerAuth)
+            val dsCertificate = verifyDsCertificate(credentialData.issuerCertificate)
+            verifyDsCertificateKeyMatchesAlg(dsCertificate)
+            verifySignedWithinDsCertificateValidity(mobileSecurityObject, dsCertificate)
+            if (!verificationOfCoseSignature(issuerAuth, dsCertificate)) {
+                throw SignatureVerificationException("COSE signature verification failed")
+            }
+            val decodedItems = verifyValueDigests(
+                issuerSigned.namespaces,
+                issuerSigned.encodedNameSpaceItems,
+                mobileSecurityObject,
+            )
+            verifyDocType(decodedCredential, mobileSecurityObject, isLatest)
+            // docType-specific checks (e.g. mDL), after the signature and digests.
+            MdocDocTypes.verifierFor(mobileSecurityObject)
+                ?.verify(decodedItems, mobileSecurityObject, dsCertificate, options)
+            return true
         } catch (exception: Exception) {
             when (exception) {
                 is SignatureVerificationException,
