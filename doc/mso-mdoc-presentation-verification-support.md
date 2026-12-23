@@ -40,7 +40,9 @@ not let it surface as a server error.
 `verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus an optional
 `statusPurposeList`, and also checks the MSO status list of each document that verified. HAIP 1.0 verifiers
 need this. The status does **not** change `verificationResult`: a revoked mDL whose proofs verify is still
-`true`, so check each document's `credentialStatus` too.
+`true`, so check each document's `credentialStatus` too. An empty `credentialStatus` means no status list
+was checked (the document failed, or its MSO has no status list); it does not mean the status is valid, so
+handle it as your status policy requires.
 
 ## What the caller must still check
 
@@ -55,7 +57,8 @@ need this. The status does **not** change `verificationResult`: a revoked mDL wh
   `deviceSignedClaims` overwrite `issuerSignedClaims`.
 - **Removed elements.** `deviceSignature` does not cover `issuerSigned`, so an issuer-signed element removed
   after signing cannot be detected: it looks like an element the holder chose not to disclose. Check that every
-  element you requested is in the result.
+  element you requested is in the result. For an element that must be attested by the issuer, check
+  `issuerSignedClaims` only: the same element in `deviceSignedClaims` is attested by the wallet alone.
 - **Expiry and status.** See [Result](#result) and [With credential status](#with-credential-status).
 
 ## Checks
