@@ -1133,14 +1133,14 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 
 **mso_mdoc presentation (DeviceResponse) Error Codes**
 
-The issuer proof of the document returns the mso_mdoc VC error codes above. The DeviceResponse and the
-holder proof return:
+The issuer proof of the document returns the mso_mdoc VC error codes above in
+`vcResults[].verificationResult`, plus `ERR_INVALID_DOC_TYPE` when `Document.docType` differs from the MSO
+`docType`. The DeviceResponse and the holder proof return, in `proofVerificationResult`:
 
 | Check                                                         | Error Code                              |
 |---------------------------------------------------------------|-----------------------------------------|
 | DeviceResponse or document cannot be read, more than one document, `version` not 1.x, `issuerSigned` not `{ issuerAuth, ? nameSpaces }`, invalid `deviceSigned.nameSpaces` | ERR_INVALID_DEVICE_RESPONSE |
 | `status` not 0, or no documents                               | ERR_DEVICE_RESPONSE_STATUS              |
-| `Document.docType` differs from the MSO `docType`             | ERR_INVALID_DOC_TYPE                    |
 | MSO device key not an EC2 P-256 COSE_Key                      | ERR_INVALID_DEVICE_KEY                  |
 | `deviceAuth` or `deviceSignature` malformed, alg not ES256, unsupported `crit` | ERR_INVALID_DEVICE_AUTH |
 | `deviceMac` (not supported yet)                               | ERR_UNSUPPORTED_DEVICE_AUTH             |
