@@ -26,6 +26,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_UNSUPPORTED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
@@ -290,33 +291,45 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
-    fun `every document is verified and the first failure is reported`() {
+    fun `DeviceResponse with more than one document is rejected, even when every document is valid`() {
         val otherWallet = generator.newDeviceKeyPair()
         val good = document()
         val copied = document { DocumentSpec(it, otherWallet) }
 
-        val bothGood = verify(generator.deviceResponse(listOf(good, document())))
-        assertSuccess(bothGood.proofVerificationResult)
-        assertEquals(2, bothGood.vcResults.size)
-        bothGood.vcResults.forEach { assertSuccess(it.verificationResult) }
+        for (documents in listOf(listOf(good, document()), listOf(good, copied))) {
+            val result = verify(generator.deviceResponse(documents))
 
-        val secondBad = verify(generator.deviceResponse(listOf(good, copied)))
-        assertFailure(ERROR_CODE_INVALID_DEVICE_SIGNATURE, secondBad.proofVerificationResult)
-        secondBad.vcResults.forEach { assertSuccess(it.verificationResult) }
+            assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.proofVerificationResult)
+            assertEquals(ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS, result.proofVerificationResult.verificationMessage)
+            assertTrue(result.vcResults.isEmpty())
+        }
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedDocuments")
-    fun `malformed document keeps its slot and the results of the other documents`(
+    fun `malformed document fails the issuer proof and skips the holder proof`(
         @Suppress("UNUSED_PARAMETER") name: String,
         malformedDocument: ByteArray,
     ) {
-        val result = verify(generator.deviceResponse(listOf(document()), rawDocuments = listOf(malformedDocument)))
+        val result = verify(generator.deviceResponse(emptyList(), rawDocuments = listOf(malformedDocument)))
 
         assertFailure(ERROR_CODE_HOLDER_PROOF_NOT_CHECKED, result.proofVerificationResult)
-        assertEquals(2, result.vcResults.size)
-        assertSuccess(result.vcResults[0].verificationResult)
-        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.vcResults[1].verificationResult)
+        assertFailure(ERROR_CODE_INVALID_DEVICE_RESPONSE, result.vcResults.single().verificationResult)
+    }
+
+    @Test
+    fun `holder proof not checked is a new result for every presentation`() {
+        val tampered = generator.issuerSigned(deviceKey) { deviceKeyInfo ->
+            MdlEdgeCaseTestDataGenerator.create(
+                deviceKeyInfo = deviceKeyInfo,
+                tamperedElement = "family_name" to UnicodeString("Mallory"),
+            )
+        }
+        val response = generator.deviceResponse(listOf(document(tampered)))
+
+        verify(response).proofVerificationResult.verificationStatus = true
+
+        assertFailure(ERROR_CODE_HOLDER_PROOF_NOT_CHECKED, verify(response).proofVerificationResult)
     }
 
     @Test
@@ -629,19 +642,16 @@ internal class PresentationVerifierMsoMdocTest {
     }
 
     @Test
-    fun `unexpected exception fails only the holder proof of its own document`() {
-        val response = generator.deviceResponse(listOf(document(), document()))
+    fun `unexpected exception in the holder proof fails only the holder proof`() {
+        val response = generator.deviceResponse(listOf(document()))
         mockkConstructor(MdocHolderProof::class)
         try {
-            every {
-                anyConstructed<MdocHolderProof>().toPublicKey(any())
-            } returns deviceKey.public andThenThrows IllegalStateException("boom")
+            every { anyConstructed<MdocHolderProof>().toPublicKey(any()) } throws IllegalStateException("boom")
 
             val result = verify(response)
 
             assertFailure(ERROR_CODE_VERIFICATION_FAILED, result.proofVerificationResult)
-            assertEquals(2, result.vcResults.size)
-            result.vcResults.forEach { assertSuccess(it.verificationResult) }
+            assertSuccess(result.vcResults.single().verificationResult)
         } finally {
             unmockkConstructor(MdocHolderProof::class)
         }

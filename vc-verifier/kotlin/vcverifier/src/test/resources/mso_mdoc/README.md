@@ -53,7 +53,7 @@ The `vcResults` entry is the issuer proof and `proofVerificationResult` the hold
 
 | File | `vcResults` | `proofVerificationResult` |
 |---|---|---|
-| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-two-documents`, `valid-device-signed-element` | Passes | Passes |
+| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-device-signed-element` | Passes | Passes |
 | `expired` | `true` + `ERR_VC_EXPIRED` | Passes |
 | `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | Passes | `ERR_INVALID_DEVICE_SIGNATURE` |
 | `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | Passes | `ERR_INVALID_DEVICE_AUTH` |
@@ -61,9 +61,10 @@ The `vcResults` entry is the issuer proof and `proofVerificationResult` the hold
 | `missing-device-key` (empty `deviceKeyInfo`) | Passes | `ERR_INVALID_DEVICE_KEY` |
 | `unauthorized-device-signed-element` | Passes | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
 | `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
-| `tampered-element`, `second-document-invalid` | `ERR_LIKELY_TAMPERED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `tampered-element` | `ERR_LIKELY_TAMPERED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
 | `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
 | `missing-device-signed`, `missing-issuer-signed` | `ERR_INVALID_DEVICE_RESPONSE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `two-valid-documents`, `two-documents-second-tampered` (a DeviceResponse holds exactly one document) | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
 | `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
 | `non-zero-status`, `missing-documents`, `empty-documents` | Empty | `ERR_DEVICE_RESPONSE_STATUS` |
 

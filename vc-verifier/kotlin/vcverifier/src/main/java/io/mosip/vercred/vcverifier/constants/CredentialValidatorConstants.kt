@@ -239,6 +239,7 @@ object CredentialValidatorConstants {
     const val ERROR_CODE_DEVICE_RESPONSE_STATUS = "ERR_DEVICE_RESPONSE_STATUS"
     const val ERROR_MESSAGE_DEVICE_RESPONSE_STATUS = "DeviceResponse status is not OK (0)"
     const val ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS = "DeviceResponse contains no documents"
+    const val ERROR_MESSAGE_DEVICE_RESPONSE_MULTIPLE_DOCUMENTS = "DeviceResponse must contain exactly one document"
 
     const val ERROR_CODE_INVALID_DEVICE_KEY = "${ERROR_CODE_INVALID}DEVICE_KEY"
     const val ERROR_MESSAGE_INVALID_DEVICE_KEY =

@@ -74,8 +74,8 @@ Each format has a matching validator (`credentialverifier/validator/`) and verif
 - `CredentialsVerifier.verifyAndGetCredentialStatus(credential, format, statusPurposeList)` → `CredentialVerificationSummary`
 - `PresentationVerifier.verify(presentation)` → `PresentationVerificationResult` (V1, uses `VPVerificationStatus` enum)
 - `PresentationVerifier.verifyV2(presentation)` → `PresentationVerificationResultV2` (V2, returns structured `VerificationResult`)
-- `PresentationVerifier.verifyDeviceResponse(deviceResponse, clientId, nonce, jwkThumbprint, responseUri)` → `PresentationVerificationResultV2` (one `vcResults` entry per document with its `issuerSigned` and issuer proof; holder proof of all documents in `proofVerificationResult`; no claims)
-- `PresentationVerifier.verifyDeviceResponseAndGetCredentialStatus(...)` → `PresentationResultWithCredentialStatusV2` (the same plus the per-document status list result)
+- `PresentationVerifier.verifyDeviceResponse(deviceResponse, clientId, nonce, jwkThumbprint, responseUri)` → `PresentationVerificationResultV2` (exactly one document per DeviceResponse: one `vcResults` entry with its `issuerSigned` and issuer proof, the holder proof in `proofVerificationResult`; no claims)
+- `PresentationVerifier.verifyDeviceResponseAndGetCredentialStatus(...)` → `PresentationResultWithCredentialStatusV2` (the same plus the status list result)
 - V2 variants of VP methods also expose per-VC `VerificationResult` instead of the enum-based `VerificationStatus`
 
 ### Test Infrastructure

@@ -658,27 +658,29 @@ class PresentationVerifier {
      * Verifies an `mso_mdoc` presentation received over OpenID4VP 1.0: one `vp_token` entry for an
      * `mso_mdoc` DCQL query, which is a base64url-encoded ISO 18013-5 `DeviceResponse`.
      *
-     * For every document it checks the issuer proof (`issuerSigned`, with the same checks as
+     * In OpenID4VP each mdoc comes in its own DeviceResponse (also with DCQL `multiple: true`), so the
+     * DeviceResponse must hold exactly one document; more than one is rejected with
+     * `ERR_INVALID_DEVICE_RESPONSE`, never partly checked.
+     *
+     * It checks the issuer proof (`issuerSigned`, with the same checks as
      * [CredentialsVerifier.verify] for `MSO_MDOC`, plus `Document.docType` against the MSO) and the
      * holder proof (`deviceSignature` over the OpenID4VP 1.0 SessionTranscript built from the session
      * values below, and `keyAuthorizations` for device-signed elements). `deviceMac` is not
      * supported yet and is rejected with `ERR_UNSUPPORTED_DEVICE_AUTH`.
      *
      * The result has the same shape as for an `ldp_vc` presentation ([verifyV2]):
-     * - `vcResults`: one entry per document, in order. `vc` is the document's `issuerSigned` as a
-     *   base64url `mso_mdoc` credential (empty when it cannot be read), and `verificationResult` is
-     *   its issuer proof, including the docType check. An expired mDL is successful with `ERR_VC_EXPIRED`.
-     * - `proofVerificationResult`: the holder proof. It is successful only when it passes for every
-     *   document; otherwise it is the first failure. A document whose issuer proof failed cannot have
-     *   its holder proof checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the
-     *   DeviceResponse itself is rejected, it carries that error and `vcResults` is empty.
+     * - `vcResults`: one entry. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc`
+     *   credential (empty when it cannot be read), and `verificationResult` is its issuer proof,
+     *   including the docType check. An expired mDL is successful with `ERR_VC_EXPIRED`.
+     * - `proofVerificationResult`: the holder proof. When the issuer proof failed, the holder proof
+     *   cannot be checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse
+     *   itself is rejected, it carries that error and `vcResults` is empty.
      *
      * Wallet-signed elements (`deviceSigned.nameSpaces`) are checked but not returned, and claims are
      * not returned: read them from `vc`. Check the docType in the MSO against the request.
      *
      * The DS certificate is not checked against a trusted issuer (IACA) root yet: success means "signed
-     * by the certificate in the mdoc", which anyone can create. Every document in the response is
-     * verified and returned; reject more than one when the profile allows only one.
+     * by the certificate in the mdoc", which anyone can create.
      *
      * Pass the verifier's own request values, never values read from the wallet's response:
      * @param deviceResponse one `vp_token` entry (base64url CBOR `DeviceResponse`).
@@ -713,8 +715,8 @@ class PresentationVerifier {
     }
 
     /**
-     * [verifyDeviceResponse], plus the status list (revocation / suspension) check of every document
-     * whose issuer proof verified; `credentialStatus` is empty for the others. The status does not
+     * [verifyDeviceResponse], plus the status list (revocation / suspension) check when the issuer
+     * proof verified; `credentialStatus` is empty otherwise. The status does not
      * change the verification results, so check both.
      *
      * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.

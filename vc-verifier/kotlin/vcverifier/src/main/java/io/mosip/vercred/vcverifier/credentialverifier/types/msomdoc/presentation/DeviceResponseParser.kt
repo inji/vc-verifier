@@ -61,25 +61,26 @@ internal class DeviceResponseParser {
     }
 
     /**
-     * Splits `documents` into the bytes of each document, and reads each document from its own bytes.
-     * Call it once `documents` is known to be a non-empty array.
+     * Takes the bytes of the only document in `documents`, and reads the document from them.
+     * Call it once `documents` is known to be an array of exactly one document.
      */
-    fun readDocuments(response: ReceivedDeviceResponse): List<ReceivedDocument> {
-        val documents = mutableListOf<ReceivedDocument>()
+    fun readDocument(response: ReceivedDeviceResponse): ReceivedDocument {
+        var documentBytes: ByteArray? = null
         try {
             val scanner = CborByteScanner(response.bytes)
             forEachTextKey(scanner) { key ->
                 if (key != DOCUMENTS) return@forEachTextKey false
-                repeat(scanner.readArraySize()) { documents.add(readDocument(scanner.takeItemBytes())) }
+                require(scanner.readArraySize() == 1) { "documents must have exactly one entry" }
+                documentBytes = scanner.takeItemBytes()
                 true
             }
         } catch (exception: IllegalArgumentException) {
             throw invalidDeviceResponse("documents cannot be read: ${exception.message}")
         }
-        return documents
+        return parseDocument(documentBytes ?: throw invalidDeviceResponse("documents is missing"))
     }
 
-    private fun readDocument(documentBytes: ByteArray): ReceivedDocument {
+    private fun parseDocument(documentBytes: ByteArray): ReceivedDocument {
         // Part of a DeviceResponse that already decoded, so it decodes on its own.
         val document = BoundedCborDecoder.decode(documentBytes).single()
         var issuerSignedBytes: ByteArray? = null

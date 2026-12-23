@@ -55,8 +55,8 @@ Supported presentations:
 
 * `ldp_vc`: JSON-LD Verifiable Presentations. The verifier processes both the VP proof and each embedded VC.
 * `mso_mdoc`: an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0, verified with
-  `PresentationVerifier.verifyDeviceResponse` (issuer proof and `deviceSignature` holder proof for every
-  document). See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md).
+  `PresentationVerifier.verifyDeviceResponse` (issuer proof and `deviceSignature` holder proof; exactly one
+  document per `DeviceResponse`). See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md).
 * Support for presentations containing other VC formats (e.g., `vc+sd-jwt`,`cwt_vc` ) is planned for future
   versions.
 
@@ -891,19 +891,18 @@ fun verifyDeviceResponse(
       the response was not encrypted.
     * `mdocStrictProfile`: as for `CredentialsVerifier.verify`.
 * **Returns** `PresentationVerificationResultV2`, as for an `ldp_vc` presentation:
-    * `vcResults`: one entry per document. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc`
-      credential, and `verificationResult` is its issuer proof (including the docType check).
-    * `proofVerificationResult`: the holder proof, `true` only if it passes for every document. A document
-      whose issuer proof failed cannot have its holder proof checked, so it is `false` with
-      `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error and
+    * `vcResults`: one entry. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc` credential,
+      and `verificationResult` is its issuer proof (including the docType check).
+    * `proofVerificationResult`: the holder proof. When the issuer proof failed, the holder proof cannot be
+      checked, so it is `false` with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error and
       `vcResults` is empty.
 
-  Claims are not returned: read them from `vc`. Wallet-signed elements are checked but not returned.
+  The `DeviceResponse` must hold exactly one document, as in OpenID4VP; more than one is rejected with
+  `ERR_INVALID_DEVICE_RESPONSE`. Claims are not returned: read them from `vc`. Wallet-signed elements are checked but not returned.
   Check the `docType` in the MSO against your request.
 
 `verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus `statusPurposeList`, and returns
-`PresentationResultWithCredentialStatusV2`, with the status list result of each document whose issuer proof
-verified.
+`PresentationResultWithCredentialStatusV2`, with the status list result when the issuer proof verified.
 
 See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md)
 for the checks, the result fields and what the caller must still check.
@@ -1134,12 +1133,12 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 
 **mso_mdoc presentation (DeviceResponse) Error Codes**
 
-The issuer proof of each document returns the mso_mdoc VC error codes above. The DeviceResponse and the
+The issuer proof of the document returns the mso_mdoc VC error codes above. The DeviceResponse and the
 holder proof return:
 
 | Check                                                         | Error Code                              |
 |---------------------------------------------------------------|-----------------------------------------|
-| DeviceResponse or document cannot be read, `version` not 1.x, `issuerSigned` not `{ issuerAuth, ? nameSpaces }`, invalid `deviceSigned.nameSpaces` | ERR_INVALID_DEVICE_RESPONSE |
+| DeviceResponse or document cannot be read, more than one document, `version` not 1.x, `issuerSigned` not `{ issuerAuth, ? nameSpaces }`, invalid `deviceSigned.nameSpaces` | ERR_INVALID_DEVICE_RESPONSE |
 | `status` not 0, or no documents                               | ERR_DEVICE_RESPONSE_STATUS              |
 | `Document.docType` differs from the MSO `docType`             | ERR_INVALID_DOC_TYPE                    |
 | MSO device key not an EC2 P-256 COSE_Key                      | ERR_INVALID_DEVICE_KEY                  |

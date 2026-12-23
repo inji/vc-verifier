@@ -17,15 +17,14 @@ import testutils.readClasspathFile
 internal class MsoMdocPresentationSamplesTest {
 
     /**
-     * @param vcCode the code of the first `vcResults` entry that is not a plain success (issuer proof),
-     *   '' when every entry passed, or '-' when there is none because the DeviceResponse was rejected.
+     * @param vcCode the code of the `vcResults` entry (issuer proof), '' when it passed, or '-' when
+     *   there is none because the DeviceResponse was rejected.
      * @param proofCode the `proofVerificationResult` code (holder proof), '' when it passed.
      */
     @ParameterizedTest(name = "{0} -> vc {1}, proof {2}")
     @CsvSource(
         "valid, '', ''",
         "valid-selective-disclosure, '', ''",
-        "valid-two-documents, '', ''",
         "valid-device-signed-element, '', ''",
         // Expiry is a soft result: true with a code, as for credentials.
         "expired, ERR_VC_EXPIRED, ''",
@@ -46,12 +45,14 @@ internal class MsoMdocPresentationSamplesTest {
         // Issuer proof: the holder proof of that document cannot be checked
         "doctype-mismatch, ERR_INVALID_DOC_TYPE, ERR_HOLDER_PROOF_NOT_CHECKED",
         "tampered-element, ERR_LIKELY_TAMPERED, ERR_HOLDER_PROOF_NOT_CHECKED",
-        "second-document-invalid, ERR_LIKELY_TAMPERED, ERR_HOLDER_PROOF_NOT_CHECKED",
         "invalid-issuer-signature, ERR_SIGNATURE_VERIFICATION_FAILED, ERR_HOLDER_PROOF_NOT_CHECKED",
         // Document structure
         "missing-device-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
         "missing-issuer-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
         // DeviceResponse structure
+        // More than one document is rejected, also when every document is valid
+        "two-valid-documents, -, ERR_INVALID_DEVICE_RESPONSE",
+        "two-documents-second-tampered, -, ERR_INVALID_DEVICE_RESPONSE",
         "unsupported-version, -, ERR_INVALID_DEVICE_RESPONSE",
         "trailing-bytes, -, ERR_INVALID_DEVICE_RESPONSE",
         "duplicate-map-key, -, ERR_INVALID_DEVICE_RESPONSE",
@@ -72,11 +73,9 @@ internal class MsoMdocPresentationSamplesTest {
             assertTrue(result.vcResults.isEmpty())
             return
         }
-        assertTrue(result.vcResults.isNotEmpty())
-        val vc = result.vcResults.map { it.verificationResult }
-            .firstOrNull { !it.verificationStatus || it.verificationErrorCode.isNotEmpty() }
-        assertEquals(vcCode, vc?.verificationErrorCode.orEmpty(), vc?.verificationMessage)
-        if (vc != null) assertEquals(vcCode == ERROR_CODE_VC_EXPIRED, vc.verificationStatus)
+        val vc = result.vcResults.single().verificationResult
+        assertEquals(vcCode, vc.verificationErrorCode, vc.verificationMessage)
+        assertEquals(vcCode.isEmpty() || vcCode == ERROR_CODE_VC_EXPIRED, vc.verificationStatus)
     }
 
     @Test

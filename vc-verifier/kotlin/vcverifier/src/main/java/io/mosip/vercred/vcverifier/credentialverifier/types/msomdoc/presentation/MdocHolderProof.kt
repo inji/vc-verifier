@@ -269,6 +269,10 @@ internal class MdocHolderProof {
         null
     }
 
+    /** The value of a CBOR integer, or null for any other type or when it does not fit a Long. */
+    private fun DataItem?.toLongOrNull(): Long? =
+        (this as? Number)?.value?.takeIf { it.bitLength() < Long.SIZE_BITS }?.toLong()
+
     private fun cborInt(value: Long): DataItem =
         if (value < 0) NegativeInteger(value) else UnsignedInteger(value)
 

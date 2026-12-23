@@ -42,7 +42,7 @@ not let it surface as a server error.
 
 `verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus an optional
 `statusPurposeList`, and returns `PresentationResultWithCredentialStatusV2`. It also checks the MSO status
-list of each document whose issuer proof verified. HAIP 1.0 verifiers need this. The status does **not**
+list when the issuer proof verified. HAIP 1.0 verifiers need this. The status does **not**
 change the verification results: a revoked mDL whose proofs verify is still `true`, so check each
 `vcResults` entry's `credentialStatus` too. An empty `credentialStatus` means no status list was checked
 (the issuer proof failed, or the MSO has no status list); it does not mean the status is valid, so handle
@@ -53,9 +53,6 @@ it as your status policy requires.
 - **Issuer trust.** The DS certificate is not checked against a trusted issuer (IACA) root yet. Success means
   "signed by the certificate in the mdoc", and **anyone can create such a certificate**. Do not show a
   presentation as coming from a genuine authority on this result alone.
-- **Number of documents.** Every document in a `DeviceResponse` is verified and returned. HAIP 1.0 sends each
-  mdoc in its own `DeviceResponse`, and DCQL `multiple: false` allows one presentation per `vp_token` entry. In both cases
-  reject a result with `vcResults.size > 1`.
 - **docType.** `Document.docType` is checked against the MSO `docType`, but not against the request.
   Check the `docType` in the MSO of each `vc` against the `doctype_value` you asked for.
 - **Claims.** Claims are not returned, as for other formats: read them from `vc` (the issuer-signed
@@ -75,10 +72,11 @@ it as your status policy requires.
 | Encoding | base64url, one CBOR map, definite-length, at most 64 nesting levels; no repeated keys in the DeviceResponse map | `ERR_INVALID_DEVICE_RESPONSE` |
 | `version` | major version 1 (`1.x`), as for the MSO | `ERR_INVALID_DEVICE_RESPONSE` |
 | `status` | `0` | `ERR_DEVICE_RESPONSE_STATUS` |
-| `documents` | present and not empty; **every** document is verified | `ERR_DEVICE_RESPONSE_STATUS` |
+| `documents` | present and not empty | `ERR_DEVICE_RESPONSE_STATUS` |
+| `documents` | exactly one document: in OpenID4VP each mdoc comes in its own `DeviceResponse`, also with DCQL `multiple: true`. More than one is rejected, never partly checked | `ERR_INVALID_DEVICE_RESPONSE` |
 | Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys in the document, `issuerSigned` or `deviceSigned` | `ERR_INVALID_DEVICE_RESPONSE` |
 
-**Issuer proof (each document)**
+**Issuer proof**
 
 | Check | Rule | Code |
 |---|---|---|
@@ -86,7 +84,7 @@ it as your status policy requires.
 | `issuerSigned` | `CredentialsVerifier.verify` for `MSO_MDOC` on the bytes as received (MSO signature, DS certificate, digests, mDL rules), so an expired mDL is still `true` with `ERR_VC_EXPIRED`. Hidden elements are fine | as for credentials |
 | `docType` | `Document.docType` equals the MSO `docType` | `ERR_INVALID_DOC_TYPE` |
 
-**Holder proof (each document, only after the issuer proof passes; otherwise `ERR_HOLDER_PROOF_NOT_CHECKED`)**
+**Holder proof (only after the issuer proof passes; otherwise `ERR_HOLDER_PROOF_NOT_CHECKED`)**
 
 | Check | Rule | Code |
 |---|---|---|
@@ -116,10 +114,10 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 
 | Field | Meaning |
 |---|---|
-| `vcResults` | One `VCResultV2` per document, in order. Empty when the DeviceResponse is rejected |
+| `vcResults` | One `VCResultV2`, for the document. Empty when the DeviceResponse is rejected |
 | `vcResults[].vc` | The document's `issuerSigned` as a base64url `mso_mdoc` credential, exactly as received. Empty when the document has no readable `issuerSigned` |
 | `vcResults[].verificationResult` | The issuer proof, including the docType check |
-| `proofVerificationResult` | The holder proof. `true` only if it passes for every document; otherwise the first failure, in document order. A document whose issuer proof failed cannot have its holder proof checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error |
+| `proofVerificationResult` | The holder proof. When the issuer proof failed, the holder proof cannot be checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error |
 
 A presentation is valid only when `proofVerificationResult` and every `vcResults` entry are `true`. As
 for credentials, `true` with `ERR_VC_EXPIRED` means the mDL is expired, not valid. For example, an
