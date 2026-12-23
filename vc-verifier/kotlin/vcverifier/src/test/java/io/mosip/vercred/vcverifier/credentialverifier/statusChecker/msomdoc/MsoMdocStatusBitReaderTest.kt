@@ -4,7 +4,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_
 import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_INDEX_OUT_OF_BOUNDS
 import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_MALFORMED
 import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PROFILE_UNSUPPORTED
-import io.mosip.vercred.vcverifier.data.MdocCredentialStatus
+import io.mosip.vercred.vcverifier.data.MsoMdocCredentialStatus
 import io.mosip.vercred.vcverifier.exception.MsoMdocStatusCheckException
 import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -17,27 +17,27 @@ class MsoMdocStatusBitReaderTest {
 
     @Test
     fun `bits 1 value 0 is VALID`() {
-        assertEquals(MdocCredentialStatus.VALID, read(1, intArrayOf(0)))
+        assertEquals(MsoMdocCredentialStatus.VALID, read(1, intArrayOf(0)))
     }
 
     @Test
     fun `bits 1 value 1 is INVALID`() {
-        assertEquals(MdocCredentialStatus.INVALID, read(1, intArrayOf(1)))
+        assertEquals(MsoMdocCredentialStatus.INVALID, read(1, intArrayOf(1)))
     }
 
     @Test
     fun `bits 2 value 0 is VALID`() {
-        assertEquals(MdocCredentialStatus.VALID, read(2, intArrayOf(0)))
+        assertEquals(MsoMdocCredentialStatus.VALID, read(2, intArrayOf(0)))
     }
 
     @Test
     fun `bits 2 value 1 is INVALID`() {
-        assertEquals(MdocCredentialStatus.INVALID, read(2, intArrayOf(1)))
+        assertEquals(MsoMdocCredentialStatus.INVALID, read(2, intArrayOf(1)))
     }
 
     @Test
     fun `bits 2 value 2 is SUSPENDED`() {
-        assertEquals(MdocCredentialStatus.SUSPENDED, read(2, intArrayOf(2)))
+        assertEquals(MsoMdocCredentialStatus.SUSPENDED, read(2, intArrayOf(2)))
     }
 
     @Test
@@ -59,25 +59,25 @@ class MsoMdocStatusBitReaderTest {
     @Test
     fun `bits 1 index 4 within a byte is INVALID`() {
         // 0xF0 = 11110000b; LSB-first so idx 0-3 are 0, idx 4-7 are 1.
-        assertEquals(MdocCredentialStatus.INVALID, readLiteral(1, 4, 0xF0.toByte()))
+        assertEquals(MsoMdocCredentialStatus.INVALID, readLiteral(1, 4, 0xF0.toByte()))
     }
 
     @Test
     fun `bits 1 index 8 across a byte is INVALID`() {
         // Byte 0 all 0; byte 1 = 00000001b so idx 8 is 1.
-        assertEquals(MdocCredentialStatus.INVALID, readLiteral(1, 8, 0x00, 0x01))
+        assertEquals(MsoMdocCredentialStatus.INVALID, readLiteral(1, 8, 0x00, 0x01))
     }
 
     @Test
     fun `bits 2 index 2 within a byte is SUSPENDED`() {
         // 0x24 = 00100100b: idx 0=0, idx 1=1, idx 2=2, idx 3=0.
-        assertEquals(MdocCredentialStatus.SUSPENDED, readLiteral(2, 2, 0x24))
+        assertEquals(MsoMdocCredentialStatus.SUSPENDED, readLiteral(2, 2, 0x24))
     }
 
     @Test
     fun `bits 2 index 4 across a byte is INVALID`() {
         // Byte 0 all 0 (idx 0-3); byte 1 = 00000001b so idx 4 is 1.
-        assertEquals(MdocCredentialStatus.INVALID, readLiteral(2, 4, 0x00, 0x01))
+        assertEquals(MsoMdocCredentialStatus.INVALID, readLiteral(2, 4, 0x00, 0x01))
     }
 
     @Test
@@ -108,7 +108,7 @@ class MsoMdocStatusBitReaderTest {
     fun `index zero does not require inflating the entire list`() {
         val compressed = MsoMdocStatusListFixtures.zlibCompress(ByteArray(64) { 0 })
         val limitedReader = MsoMdocStatusBitReader(maxInflatedBytes = 16)
-        assertEquals(MdocCredentialStatus.VALID, limitedReader.readStatus(compressed, 1, 0))
+        assertEquals(MsoMdocCredentialStatus.VALID, limitedReader.readStatus(compressed, 1, 0))
     }
 
     @Test
@@ -120,12 +120,12 @@ class MsoMdocStatusBitReaderTest {
         assertEquals(STATUS_LIST_INDEX_OUT_OF_BOUNDS, exception.errorCode)
     }
 
-    private fun read(bits: Int, values: IntArray): MdocCredentialStatus {
+    private fun read(bits: Int, values: IntArray): MsoMdocCredentialStatus {
         val compressed = MsoMdocStatusListFixtures.zlibCompress(MsoMdocStatusListFixtures.packBits(bits, values))
         return reader.readStatus(compressed, bits, 0)
     }
 
-    private fun readLiteral(bitSize: Int, idx: Long, vararg bytes: Byte): MdocCredentialStatus {
+    private fun readLiteral(bitSize: Int, idx: Long, vararg bytes: Byte): MsoMdocCredentialStatus {
         return reader.readStatus(MsoMdocStatusListFixtures.zlibCompress(bytes), bitSize, idx)
     }
 }

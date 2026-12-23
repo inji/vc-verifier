@@ -18,7 +18,7 @@ data class MsoMdocVerificationOptions(
 /** Clock-skew tolerance applied leniently to every mdoc comparison against "now". */
 internal const val MDOC_CLOCK_SKEW_TOLERANCE_MS = 3000L
 
-internal object MdocClock {
+internal object MsoMdocClock {
     /** True when [instantMillis] is in the future beyond the tolerance (now + tol < instant). */
     fun isAfterNow(instantMillis: Long, nowMillis: Long): Boolean =
         nowMillis + MDOC_CLOCK_SKEW_TOLERANCE_MS < instantMillis

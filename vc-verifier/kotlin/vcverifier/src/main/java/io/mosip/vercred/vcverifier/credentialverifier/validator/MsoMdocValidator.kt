@@ -41,7 +41,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VERSION
 import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.requireSupportedDigestAlgorithm
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.exception.UnknownException
@@ -225,7 +225,7 @@ class MsoMdocValidator(
         val signedMillis = parseDate(signedString)!!.time
         val now = options.currentTimeMillis()
 
-        if (MdocClock.isAfterNow(validFromMillis, now)) {
+        if (MsoMdocClock.isAfterNow(validFromMillis, now)) {
             logger.severe("Error while doing validity verification - validFrom is in the future")
             throw ValidationException(
                 ERROR_CURRENT_DATE_BEFORE_VALID_FROM,
@@ -233,7 +233,7 @@ class MsoMdocValidator(
             )
         }
 
-        if (MdocClock.isAfterNow(signedMillis, now)) {
+        if (MsoMdocClock.isAfterNow(signedMillis, now)) {
             logger.severe("Error while doing validity verification - MSO was signed with invalid date")
             throw ValidationException(
                 ERROR_MESSAGE_INVALID_SIGNED_MSO,
@@ -257,7 +257,7 @@ class MsoMdocValidator(
         }
 
         // Expired only once validUntil is more than the tolerance in the past.
-        val isExpired = MdocClock.isBeforeNow(validUntilMillis, now)
+        val isExpired = MsoMdocClock.isBeforeNow(validUntilMillis, now)
         if (isExpired) {
             logger.severe("Error while doing validity verification - MSO validUntil is in the past")
         }
