@@ -35,8 +35,6 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MsoMdocPresentationVerifier
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation.MdocSessionTranscript
-import io.mosip.vercred.vcverifier.data.MsoMdocPresentationResultWithCredentialStatus
-import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -666,6 +664,18 @@ class PresentationVerifier {
      * values below, and `keyAuthorizations` for device-signed elements). `deviceMac` is not
      * supported yet and is rejected with `ERR_UNSUPPORTED_DEVICE_AUTH`.
      *
+     * The result has the same shape as for an `ldp_vc` presentation ([verifyV2]):
+     * - `vcResults`: one entry per document, in order. `vc` is the document's `issuerSigned` as a
+     *   base64url `mso_mdoc` credential (empty when it cannot be read), and `verificationResult` is
+     *   its issuer proof, including the docType check. An expired mDL is successful with `ERR_VC_EXPIRED`.
+     * - `proofVerificationResult`: the holder proof. It is successful only when it passes for every
+     *   document; otherwise it is the first failure. A document whose issuer proof failed cannot have
+     *   its holder proof checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the
+     *   DeviceResponse itself is rejected, it carries that error and `vcResults` is empty.
+     *
+     * Wallet-signed elements (`deviceSigned.nameSpaces`) are checked but not returned, and claims are
+     * not returned: read them from `vc`. Check the docType in the MSO against the request.
+     *
      * The DS certificate is not checked against a trusted issuer (IACA) root yet: success means "signed
      * by the certificate in the mdoc", which anyone can create. Every document in the response is
      * verified and returned; reject more than one when the profile allows only one.
@@ -690,7 +700,7 @@ class PresentationVerifier {
         jwkThumbprint: ByteArray?,
         responseUri: String,
         mdocStrictProfile: Boolean = false,
-    ): MsoMdocPresentationVerificationResult {
+    ): PresentationVerificationResultV2 {
         logger.info("Received mso_mdoc presentation for verification")
         val sessionTranscript = MdocSessionTranscript.build(
             clientId = clientId,
@@ -704,7 +714,8 @@ class PresentationVerifier {
 
     /**
      * [verifyDeviceResponse], plus the status list (revocation / suspension) check of every document
-     * that verified. The status does not change the verification results, so check both.
+     * whose issuer proof verified; `credentialStatus` is empty for the others. The status does not
+     * change the verification results, so check both.
      *
      * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.
      */
@@ -717,7 +728,7 @@ class PresentationVerifier {
         responseUri: String,
         statusPurposeList: List<String> = emptyList(),
         mdocStrictProfile: Boolean = false,
-    ): MsoMdocPresentationResultWithCredentialStatus {
+    ): PresentationResultWithCredentialStatusV2 {
         logger.info("Received mso_mdoc presentation for verification and status check")
         val sessionTranscript = MdocSessionTranscript.build(
             clientId = clientId,

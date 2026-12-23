@@ -1,7 +1,5 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentation
 
-import co.nstant.`in`.cbor.model.Array
-import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
@@ -10,7 +8,6 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
-import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
@@ -18,14 +15,10 @@ import io.mosip.vercred.vcverifier.utils.CborByteScanner
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import java.util.logging.Logger
 
-/** Element error codes by namespace, then by element identifier. */
-internal typealias ElementErrors = kotlin.collections.Map<String, kotlin.collections.Map<String, Long>>
-
-/** A DeviceResponse as received: its bytes, its decoded map and the unsigned `documentErrors`. */
+/** A DeviceResponse as received: its bytes and its decoded map. */
 internal class ReceivedDeviceResponse(
     val bytes: ByteArray,
     val cbor: Map,
-    val documentErrors: List<MsoMdocDocumentError>,
 )
 
 /**
@@ -42,7 +35,6 @@ internal class ReceivedDocument(
     val issuerSignedBytes: ByteArray?,
     val deviceSigned: Map?,
     val deviceNameSpacesBytes: ByteArray?,
-    val elementErrors: ElementErrors,
 )
 
 /**
@@ -65,7 +57,7 @@ internal class DeviceResponseParser {
             null
         }
         val cbor = decoded as? Map ?: throw invalidDeviceResponse("not a single CBOR map")
-        return ReceivedDeviceResponse(bytes, cbor, readDocumentErrors(cbor))
+        return ReceivedDeviceResponse(bytes, cbor)
     }
 
     /**
@@ -125,44 +117,7 @@ internal class DeviceResponseParser {
             issuerSignedBytes = issuerSignedBytes,
             deviceSigned = document.getOrNull(DOCUMENT_DEVICE_SIGNED) as? Map,
             deviceNameSpacesBytes = deviceNameSpacesBytes,
-            elementErrors = readElementErrors(document),
         )
-    }
-
-    /**
-     * `documentErrors` = [+ { DocType => ErrorCode }]: the documents the wallet could not return.
-     * Unsigned and informational, so malformed entries are skipped.
-     */
-    private fun readDocumentErrors(response: Map): List<MsoMdocDocumentError> {
-        val entries = (response.getOrNull(DEVICE_RESPONSE_DOCUMENT_ERRORS) as? Array)?.dataItems.orEmpty()
-        val documentErrors = mutableListOf<MsoMdocDocumentError>()
-        for (entry in entries.filterIsInstance<Map>()) {
-            for ((docType, code) in readErrorCodes(entry)) {
-                documentErrors.add(MsoMdocDocumentError(docType, code))
-            }
-        }
-        return documentErrors
-    }
-
-    /** `Document.errors` = { + NameSpace => { + DataElementIdentifier => ErrorCode } }; see [readDocumentErrors]. */
-    private fun readElementErrors(document: DataItem): ElementErrors {
-        val errors = document.getOrNull(DOCUMENT_ERRORS) as? Map ?: return emptyMap()
-        val elementErrors = linkedMapOf<String, kotlin.collections.Map<String, Long>>()
-        for (namespace in errors.keys.filterIsInstance<UnicodeString>()) {
-            val namespaceErrors = errors.get(namespace) as? Map ?: continue
-            val codes = readErrorCodes(namespaceErrors)
-            if (codes.isNotEmpty()) elementErrors[namespace.string] = codes
-        }
-        return elementErrors
-    }
-
-    private fun readErrorCodes(errors: Map): kotlin.collections.Map<String, Long> {
-        val codes = linkedMapOf<String, Long>()
-        for (key in errors.keys.filterIsInstance<UnicodeString>()) {
-            val code = errors.get(key).toLongOrNull() ?: continue
-            codes[key.string] = code
-        }
-        return codes
     }
 
     /** [forEachTextKey] for a map; any other item is skipped. */

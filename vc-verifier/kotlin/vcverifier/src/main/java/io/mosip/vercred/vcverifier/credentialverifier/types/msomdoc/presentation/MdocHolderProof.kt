@@ -58,16 +58,6 @@ private const val SECP256R1 = "secp256r1"
 private const val UNCOMPRESSED_POINT_PREFIX: Byte = 0x04
 
 /**
- * The holder proof result of one document.
- *
- * @param elements the device-signed data elements; empty when [result] failed.
- */
-internal class MdocHolderProofResult(
-    val result: VerificationResult,
-    val elements: DataElements = emptyMap(),
-)
-
-/**
  * The holder proof of one DeviceResponse `Document`: ISO 18013-5 §9.1.3, mdoc authentication with
  * `deviceSignature`. Run it only after the issuer proof has passed, so the MSO (and its `deviceKey`)
  * is trusted. `deviceMac` is not supported yet.
@@ -88,21 +78,24 @@ internal class MdocHolderProof {
         deviceNameSpacesBytes: ByteArray?,
         mso: Map,
         sessionTranscript: Array,
-    ): MdocHolderProofResult = try {
-        val elements = verifyHolderProof(deviceSigned, docType, deviceNameSpacesBytes, mso, sessionTranscript)
-        MdocHolderProofResult(VerificationResult(true, "", ""), elements)
+    ): VerificationResult = try {
+        verifyHolderProof(deviceSigned, docType, deviceNameSpacesBytes, mso, sessionTranscript)
+        VerificationResult(true, "", "")
     } catch (exception: ValidationException) {
-        MdocHolderProofResult(VerificationResult(false, exception.errorMessage, exception.errorCode))
+        VerificationResult(false, exception.errorMessage, exception.errorCode)
     }
 
-    /** Each step throws [ValidationException] with its own error code. Returns the device-signed elements. */
+    /**
+     * Each step throws [ValidationException] with its own error code. The device-signed elements are
+     * checked but not returned.
+     */
     private fun verifyHolderProof(
         deviceSigned: Map,
         docType: String,
         deviceNameSpacesBytes: ByteArray?,
         mso: Map,
         sessionTranscript: Array,
-    ): DataElements {
+    ) {
         // a. deviceKey from the MSO
         val deviceKey = toPublicKey(mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_DEVICE_KEY))
 
@@ -129,7 +122,6 @@ internal class MdocHolderProof {
 
         // e. wallet-signed elements are allowed by keyAuthorizations
         validateKeyAuthorizations(deviceNameSpaces, mso)
-        return deviceNameSpaces
     }
 
     /**
@@ -185,7 +177,7 @@ internal class MdocHolderProof {
         if (tagged == null || tagged.tag?.value != TAG_ENCODED_CBOR) {
             throw invalidDeviceNameSpaces()
         }
-        // The as-received bytes (which are signed over) must be the item that is parsed (and returned).
+        // The as-received bytes (which are signed over) must be the item that is parsed.
         val rawItem = decodeSingleOrNull(deviceNameSpacesBytes, rejectDuplicateKeys = false) as? ByteString
         if (rawItem == null || !rawItem.bytes.contentEquals(tagged.bytes)) {
             throw invalidDeviceNameSpaces()

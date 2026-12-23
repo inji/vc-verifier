@@ -39,18 +39,18 @@ internal class MsoMdocPresentationInteropTest {
     fun `DeviceResponse signed and encoded by identity-credential verifies`() {
         val result = verify(identityCredentialResponse(), DEFAULT_SESSION)
 
-        assertTrue(result.verificationResult.verificationStatus, result.verificationResult.verificationMessage)
-        val document = result.documentResults.single()
-        assertEquals("Doe", document.issuerSignedClaims.getValue(MDL_NAMESPACE)["family_name"])
-        assertEquals(true, document.deviceSignedClaims.getValue(MDL_NAMESPACE)["age_over_18"])
-        assertEquals(mapOf(MDL_NAMESPACE to mapOf("age_over_21" to 0L)), document.elementErrors)
+        assertTrue(result.proofVerificationResult.verificationStatus, result.proofVerificationResult.verificationMessage)
+        val vcResult = result.vcResults.single().verificationResult
+        assertTrue(vcResult.verificationStatus, vcResult.verificationMessage)
+        assertEquals("", vcResult.verificationErrorCode)
     }
 
     @Test
     fun `DeviceResponse of identity-credential for another session fails`() {
         val result = verify(identityCredentialResponse(), DEFAULT_SESSION.copy(nonce = "another-nonce"))
 
-        assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, result.verificationResult.verificationErrorCode)
+        assertEquals(ERROR_CODE_INVALID_DEVICE_SIGNATURE, result.proofVerificationResult.verificationErrorCode)
+        assertTrue(result.vcResults.single().verificationResult.verificationStatus)
     }
 
     @Test

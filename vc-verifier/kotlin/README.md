@@ -881,7 +881,7 @@ fun verifyDeviceResponse(
     jwkThumbprint: ByteArray?,
     responseUri: String,
     mdocStrictProfile: Boolean = false,
-): MsoMdocPresentationVerificationResult
+): PresentationVerificationResultV2
 ```
 
 * **Parameters:**
@@ -890,12 +890,20 @@ fun verifyDeviceResponse(
     * `jwkThumbprint`: the SHA-256 JWK thumbprint of the verifier's response encryption key, or `null` when
       the response was not encrypted.
     * `mdocStrictProfile`: as for `CredentialsVerifier.verify`.
-* **Returns** `MsoMdocPresentationVerificationResult`: the overall `verificationResult`, one
-  `MsoMdocDocumentVerificationResult` per document (issuer proof, holder proof and the disclosed claims), and
-  the wallet's `documentErrors`.
+* **Returns** `PresentationVerificationResultV2`, as for an `ldp_vc` presentation:
+    * `vcResults`: one entry per document. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc`
+      credential, and `verificationResult` is its issuer proof (including the docType check).
+    * `proofVerificationResult`: the holder proof, `true` only if it passes for every document. A document
+      whose issuer proof failed cannot have its holder proof checked, so it is `false` with
+      `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error and
+      `vcResults` is empty.
 
-`verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus `statusPurposeList`, and also
-returns the status list result of each document that verified.
+  Claims are not returned: read them from `vc`. Wallet-signed elements are checked but not returned.
+  Check the `docType` in the MSO against your request.
+
+`verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus `statusPurposeList`, and returns
+`PresentationResultWithCredentialStatusV2`, with the status list result of each document whose issuer proof
+verified.
 
 See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md)
 for the checks, the result fields and what the caller must still check.
@@ -1139,7 +1147,7 @@ holder proof return:
 | `deviceMac` (not supported yet)                               | ERR_UNSUPPORTED_DEVICE_AUTH             |
 | `deviceSignature` does not verify for this session            | ERR_INVALID_DEVICE_SIGNATURE            |
 | device-signed element not allowed by `keyAuthorizations`      | ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT  |
-| element value that cannot be returned                         | ERR_UNSUPPORTED_ELEMENT_VALUE           |
+| holder proof not checked, because the issuer proof of the document failed | ERR_HOLDER_PROOF_NOT_CHECKED |
 
 For other unexpected exceptions in a document, error code will be `ERR_SIGNATURE_VERIFICATION_FAILED`
 

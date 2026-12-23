@@ -49,20 +49,23 @@ Each file is one base64url `DeviceResponse`. Verify with `MdocDeviceResponseTest
 - `jwkThumbprint`: the 32 bytes `00 01 02 … 1f` (null for `valid-unencrypted-response`)
 - `responseUri`: `https://verifier.example.com/vp-submission`
 
-| File | Expected result |
-|---|---|
-| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-two-documents`, `valid-device-signed-element` | Passes |
-| `expired` | `true` + `ERR_VC_EXPIRED` |
-| `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | `ERR_INVALID_DEVICE_SIGNATURE` |
-| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | `ERR_INVALID_DEVICE_AUTH` |
-| `device-mac` | `ERR_UNSUPPORTED_DEVICE_AUTH` |
-| `missing-device-key` (empty `deviceKeyInfo`) | `ERR_INVALID_DEVICE_KEY` |
-| `unauthorized-device-signed-element` | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
-| `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` |
-| `tampered-element`, `second-document-invalid` | `ERR_LIKELY_TAMPERED` |
-| `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` |
-| `unsupported-version`, `missing-device-signed`, `missing-issuer-signed`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | `ERR_INVALID_DEVICE_RESPONSE` |
-| `non-zero-status`, `missing-documents`, `empty-documents` | `ERR_DEVICE_RESPONSE_STATUS` |
+The `vcResults` entry is the issuer proof and `proofVerificationResult` the holder proof:
+
+| File | `vcResults` | `proofVerificationResult` |
+|---|---|---|
+| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-two-documents`, `valid-device-signed-element` | Passes | Passes |
+| `expired` | `true` + `ERR_VC_EXPIRED` | Passes |
+| `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | Passes | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | Passes | `ERR_INVALID_DEVICE_AUTH` |
+| `device-mac` | Passes | `ERR_UNSUPPORTED_DEVICE_AUTH` |
+| `missing-device-key` (empty `deviceKeyInfo`) | Passes | `ERR_INVALID_DEVICE_KEY` |
+| `unauthorized-device-signed-element` | Passes | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
+| `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `tampered-element`, `second-document-invalid` | `ERR_LIKELY_TAMPERED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `missing-device-signed`, `missing-issuer-signed` | `ERR_INVALID_DEVICE_RESPONSE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
+| `non-zero-status`, `missing-documents`, `empty-documents` | Empty | `ERR_DEVICE_RESPONSE_STATUS` |
 
 ## Other files
 

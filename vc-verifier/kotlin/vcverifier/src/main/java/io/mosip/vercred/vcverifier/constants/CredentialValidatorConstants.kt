@@ -235,8 +235,6 @@ object CredentialValidatorConstants {
 
     const val ERROR_MESSAGE_INVALID_ISSUER_SIGNED =
         "issuerSigned must contain issuerAuth, optionally nameSpaces, and nothing else"
-    const val ERROR_MESSAGE_UNSUPPORTED_ELEMENT_VALUE = "A data element value has an unsupported CBOR type"
-    const val ERROR_CODE_UNSUPPORTED_ELEMENT_VALUE = "ERR_UNSUPPORTED_ELEMENT_VALUE"
 
     const val ERROR_CODE_DEVICE_RESPONSE_STATUS = "ERR_DEVICE_RESPONSE_STATUS"
     const val ERROR_MESSAGE_DEVICE_RESPONSE_STATUS = "DeviceResponse status is not OK (0)"
@@ -264,6 +262,10 @@ object CredentialValidatorConstants {
     const val ERROR_CODE_UNSUPPORTED_DEVICE_AUTH = "ERR_UNSUPPORTED_DEVICE_AUTH"
     const val ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC =
         "Holder proof with deviceMac is not supported; only deviceSignature is accepted"
+
+    const val ERROR_CODE_HOLDER_PROOF_NOT_CHECKED = "ERR_HOLDER_PROOF_NOT_CHECKED"
+    const val ERROR_MESSAGE_HOLDER_PROOF_NOT_CHECKED =
+        "Holder proof not checked: the issuer proof of the document failed"
 
     const val ERROR_CODE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT = "ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT"
     const val ERROR_MESSAGE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT =

@@ -4,9 +4,7 @@ package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.presentatio
 // mso_mdoc credentials (docType, documents, issuerSigned, issuerAuth, nameSpaces, version) are in
 // MsoMdocVerifiableCredential.kt.
 internal const val DEVICE_RESPONSE_STATUS = "status"
-internal const val DEVICE_RESPONSE_DOCUMENT_ERRORS = "documentErrors"
 internal const val DOCUMENT_DEVICE_SIGNED = "deviceSigned"
-internal const val DOCUMENT_ERRORS = "errors"
 internal const val DEVICE_SIGNED_DEVICE_AUTH = "deviceAuth"
 internal const val DEVICE_AUTH_SIGNATURE = "deviceSignature"
 internal const val DEVICE_AUTH_MAC = "deviceMac"

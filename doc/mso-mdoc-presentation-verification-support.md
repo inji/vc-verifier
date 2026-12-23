@@ -7,7 +7,7 @@ Checks on the credential itself are in [mso-mdoc-verification-support.md](mso-md
 ## API
 
 ```kotlin
-val result: MsoMdocPresentationVerificationResult = PresentationVerifier().verifyDeviceResponse(
+val result: PresentationVerificationResultV2 = PresentationVerifier().verifyDeviceResponse(
     deviceResponse = vpTokenEntry,                         // base64url CBOR DeviceResponse
     clientId = "x509_san_dns:verifier.example.com",       // as sent, including the prefix
     nonce = requestNonce,
@@ -19,6 +19,9 @@ val result: MsoMdocPresentationVerificationResult = PresentationVerifier().verif
 
 Pass the values **from the verifier's own request**, never values read from the wallet's response.
 Call it once per `vp_token` entry. With DCQL `multiple: true`, each mDL arrives as its own entry.
+
+The result has the same shape as for an `ldp_vc` presentation (`verifyV2`), so all presentations are
+handled the same way. See [Result](#result).
 
 The caller still matches the result against its DCQL query (`doctype_value` and requested claims).
 vc-verifier does not see the query.
@@ -38,11 +41,12 @@ not let it surface as a server error.
 ### With credential status
 
 `verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus an optional
-`statusPurposeList`, and also checks the MSO status list of each document that verified. HAIP 1.0 verifiers
-need this. The status does **not** change `verificationResult`: a revoked mDL whose proofs verify is still
-`true`, so check each document's `credentialStatus` too. An empty `credentialStatus` means no status list
-was checked (the document failed, or its MSO has no status list); it does not mean the status is valid, so
-handle it as your status policy requires.
+`statusPurposeList`, and returns `PresentationResultWithCredentialStatusV2`. It also checks the MSO status
+list of each document whose issuer proof verified. HAIP 1.0 verifiers need this. The status does **not**
+change the verification results: a revoked mDL whose proofs verify is still `true`, so check each
+`vcResults` entry's `credentialStatus` too. An empty `credentialStatus` means no status list was checked
+(the issuer proof failed, or the MSO has no status list); it does not mean the status is valid, so handle
+it as your status policy requires.
 
 ## What the caller must still check
 
@@ -51,14 +55,15 @@ handle it as your status policy requires.
   presentation as coming from a genuine authority on this result alone.
 - **Number of documents.** Every document in a `DeviceResponse` is verified and returned. HAIP 1.0 sends each
   mdoc in its own `DeviceResponse`, and DCQL `multiple: false` allows one presentation per `vp_token` entry. In both cases
-  reject a result with `documentResults.size > 1`.
-- **Who signed an element.** One element can be both issuer-signed and device-signed (with
-  `keyAuthorizations`). The issuer-signed value takes precedence. If you merge the two maps, never let
-  `deviceSignedClaims` overwrite `issuerSignedClaims`.
+  reject a result with `vcResults.size > 1`.
+- **docType.** `Document.docType` is checked against the MSO `docType`, but not against the request.
+  Check the `docType` in the MSO of each `vc` against the `doctype_value` you asked for.
+- **Claims.** Claims are not returned, as for other formats: read them from `vc` (the issuer-signed
+  elements). Wallet-signed elements (`deviceSigned.nameSpaces`) are checked (signature and
+  `keyAuthorizations`) but not returned.
 - **Removed elements.** `deviceSignature` does not cover `issuerSigned`, so an issuer-signed element removed
   after signing cannot be detected: it looks like an element the holder chose not to disclose. Check that every
-  element you requested is in the result. For an element that must be attested by the issuer, check
-  `issuerSignedClaims` only: the same element in `deviceSignedClaims` is attested by the wallet alone.
+  element you requested is in `vc`.
 - **Expiry and status.** See [Result](#result) and [With credential status](#with-credential-status).
 
 ## Checks
@@ -81,7 +86,7 @@ handle it as your status policy requires.
 | `issuerSigned` | `CredentialsVerifier.verify` for `MSO_MDOC` on the bytes as received (MSO signature, DS certificate, digests, mDL rules), so an expired mDL is still `true` with `ERR_VC_EXPIRED`. Hidden elements are fine | as for credentials |
 | `docType` | `Document.docType` equals the MSO `docType` | `ERR_INVALID_DOC_TYPE` |
 
-**Holder proof (each document, only after the issuer proof passes)**
+**Holder proof (each document, only after the issuer proof passes; otherwise `ERR_HOLDER_PROOF_NOT_CHECKED`)**
 
 | Check | Rule | Code |
 |---|---|---|
@@ -92,7 +97,6 @@ handle it as your status policy requires.
 | Signature | verifies with the device key over `DeviceAuthenticationBytes` (below) | `ERR_INVALID_DEVICE_SIGNATURE` |
 | `deviceSigned.nameSpaces` | tag-24 `DeviceNameSpaces`, at least one element per namespace, no repeated keys | `ERR_INVALID_DEVICE_RESPONSE` |
 | Device-signed elements | each allowed by MSO `keyAuthorizations` (whole namespace, or the element) | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
-| Element values | each converts to a plain type (below). Checked after both proofs pass, which keep their `true` results | `ERR_UNSUPPORTED_ELEMENT_VALUE` |
 
 The signed message (OpenID4VP 1.0 Appendix B.2.6.1, ISO 18013-5 §9.1.3.4):
 
@@ -108,30 +112,21 @@ with `ERR_INVALID_DEVICE_SIGNATURE`.
 
 ## Result
 
-`MsoMdocPresentationVerificationResult`:
+`PresentationVerificationResultV2`, as for an `ldp_vc` presentation:
 
 | Field | Meaning |
 |---|---|
-| `verificationResult` | Overall. `true` only if the DeviceResponse is valid and every document verified; otherwise the response error or the first failing document's error |
-| `documentResults` | One `MsoMdocDocumentVerificationResult` per document, in order |
-| `documentErrors` | Documents the wallet could not return, with their ISO error code. Unsigned: for diagnosis only |
+| `vcResults` | One `VCResultV2` per document, in order. Empty when the DeviceResponse is rejected |
+| `vcResults[].vc` | The document's `issuerSigned` as a base64url `mso_mdoc` credential, exactly as received. Empty when the document has no readable `issuerSigned` |
+| `vcResults[].verificationResult` | The issuer proof, including the docType check |
+| `proofVerificationResult` | The holder proof. `true` only if it passes for every document; otherwise the first failure, in document order. A document whose issuer proof failed cannot have its holder proof checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error |
 
-`MsoMdocDocumentVerificationResult`:
+A presentation is valid only when `proofVerificationResult` and every `vcResults` entry are `true`. As
+for credentials, `true` with `ERR_VC_EXPIRED` means the mDL is expired, not valid. For example, an
+expired mDL with an invalid `deviceSignature` gives a `vcResults` entry that is `true` with
+`ERR_VC_EXPIRED`, and a `proofVerificationResult` that is `false` with `ERR_INVALID_DEVICE_SIGNATURE`.
 
-| Field | Meaning |
-|---|---|
-| `docType` | `Document.docType` |
-| `verificationResult` | Combined result for the document |
-| `issuerProofResult` | Issuer proof, including the docType check. `null` if the document was malformed |
-| `holderProofResult` | Holder proof. `null` if not run (issuer proof or docType failed) |
-| `issuerSignedClaims` | `{ namespace: { element: value } }`, only when the document verified |
-| `deviceSignedClaims` | Same form, wallet-attested only (not by the issuer); only when the document verified |
-| `elementErrors` | `{ namespace: { element: error code } }`: elements the wallet could not return, also for a document that failed. Unsigned: for diagnosis only |
-
-Claim values are plain types: `String` (dates as their text), `Long`/`BigInteger`, `Boolean`,
-`Double`, `ByteArray` (e.g. `portrait`), `List`, `Map`, or `null`.
-
-As for credentials, `true` with `ERR_VC_EXPIRED` means the mDL is expired, not valid.
+The `errors` and `documentErrors` that a wallet may send are unsigned and are not returned.
 
 ## Not supported
 

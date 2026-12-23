@@ -8,11 +8,13 @@ import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.CredentialsVerifier
 import io.mosip.vercred.vcverifier.constants.CredentialFormat
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_DEVICE_RESPONSE_STATUS
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_HOLDER_PROOF_NOT_CHECKED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_NO_DOCUMENTS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_STATUS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DOC_TYPE_MISMATCH
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_HOLDER_PROOF_NOT_CHECKED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE_VERSION
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DOCUMENT
@@ -23,16 +25,13 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_AUTH
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MDOC_VERSION_PATTERN
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
-import io.mosip.vercred.vcverifier.data.MsoMdocDocumentError
-import io.mosip.vercred.vcverifier.data.MsoMdocDocumentResultWithCredentialStatus
-import io.mosip.vercred.vcverifier.data.MsoMdocDocumentVerificationResult
-import io.mosip.vercred.vcverifier.data.MsoMdocPresentationResultWithCredentialStatus
-import io.mosip.vercred.vcverifier.data.MsoMdocPresentationVerificationResult
+import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatusV2
+import io.mosip.vercred.vcverifier.data.PresentationVerificationResultV2
+import io.mosip.vercred.vcverifier.data.VCResultV2
+import io.mosip.vercred.vcverifier.data.VCResultWithCredentialStatusV2
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Base64Encoder
@@ -41,18 +40,25 @@ import java.math.BigInteger
 import java.util.logging.Level
 import java.util.logging.Logger
 
-private typealias Claims = kotlin.collections.Map<String, kotlin.collections.Map<String, Any?>>
-
 private val ISSUER_SIGNED_KEYS = setOf<DataItem>(
     UnicodeString(ISSUER_AUTH),
     UnicodeString(NAME_SPACES),
 )
 
+private val HOLDER_PROOF_NOT_CHECKED = VerificationResult(
+    false,
+    ERROR_MESSAGE_HOLDER_PROOF_NOT_CHECKED,
+    ERROR_CODE_HOLDER_PROOF_NOT_CHECKED
+)
+
 /**
  * Verifies an ISO 18013-5 `DeviceResponse` (for example one OpenID4VP 1.0 `vp_token` entry for an
  * `mso_mdoc` DCQL query) against a SessionTranscript built by the caller, so it does not depend
- * on the presentation flow. [verifyDeviceResponse] and [verifyDocument] are the whole flow; each
- * failed step returns the failed result. One failed document does not stop the others.
+ * on the presentation flow. [verifyDeviceResponse] and [verifyDocument] are the whole flow.
+ *
+ * The result has the shape of an `ldp_vc` presentation result: one `vcResults` entry per document,
+ * with its `issuerSigned` as the `vc` and the issuer proof as its result, and the holder proofs of
+ * all documents in `proofVerificationResult`. One failed document does not stop the others.
  *
  * @param mdocStrictProfile as for [CredentialsVerifier.verify].
  */
@@ -62,143 +68,135 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     private val credentialsVerifier = CredentialsVerifier()
     private val holderProof = MdocHolderProof()
 
-    /** @param credential the document's `issuerSigned` as an mso_mdoc credential, when it verified. */
+    /**
+     * @param credential the document's `issuerSigned` as a base64url mso_mdoc credential; empty when
+     *   the document has no readable `issuerSigned`.
+     * @param issuerProof the issuer proof, including the docType check.
+     * @param holderProof the holder proof; [HOLDER_PROOF_NOT_CHECKED] when the issuer proof failed.
+     */
     private class DocumentOutcome(
-        val result: MsoMdocDocumentVerificationResult,
-        val credential: String? = null,
+        val credential: String,
+        val issuerProof: VerificationResult,
+        val holderProof: VerificationResult,
     )
 
+    /** @param holderProof the holder proof of all documents, or why the DeviceResponse was rejected. */
     private class PresentationOutcome(
-        val result: VerificationResult,
+        val holderProof: VerificationResult,
         val documents: List<DocumentOutcome> = emptyList(),
-        val documentErrors: List<MsoMdocDocumentError> = emptyList(),
     )
 
-    fun verify(deviceResponse: String, sessionTranscript: Array): MsoMdocPresentationVerificationResult {
+    fun verify(deviceResponse: String, sessionTranscript: Array): PresentationVerificationResultV2 {
         val outcome = verifyDeviceResponse(deviceResponse, sessionTranscript)
-        return MsoMdocPresentationVerificationResult(
-            outcome.result,
-            outcome.documents.map { it.result },
-            outcome.documentErrors,
+        return PresentationVerificationResultV2(
+            outcome.holderProof,
+            outcome.documents.map { VCResultV2(it.credential, it.issuerProof) },
         )
     }
 
-    /** [verify], plus the status list check of every document that verified. */
+    /** [verify], plus the status list check of every document whose issuer proof verified. */
     fun verifyAndGetCredentialStatus(
         deviceResponse: String,
         sessionTranscript: Array,
         statusPurposes: List<String>,
-    ): MsoMdocPresentationResultWithCredentialStatus {
+    ): PresentationResultWithCredentialStatusV2 {
         val outcome = verifyDeviceResponse(deviceResponse, sessionTranscript)
-        val documentResults = outcome.documents.map { document ->
-            val status = document.credential?.let {
-                credentialsVerifier.getCredentialStatus(it, CredentialFormat.MSO_MDOC, statusPurposes)
+        val vcResults = outcome.documents.map { document ->
+            val status = if (document.issuerProof.verificationStatus) {
+                credentialsVerifier.getCredentialStatus(document.credential, CredentialFormat.MSO_MDOC, statusPurposes)
+            } else {
+                emptyMap()
             }
-            MsoMdocDocumentResultWithCredentialStatus(document.result, status.orEmpty())
+            VCResultWithCredentialStatusV2(document.credential, document.issuerProof, status)
         }
-        return MsoMdocPresentationResultWithCredentialStatus(outcome.result, documentResults, outcome.documentErrors)
+        return PresentationResultWithCredentialStatusV2(outcome.holderProof, vcResults)
     }
 
     private fun verifyDeviceResponse(deviceResponse: String, sessionTranscript: Array): PresentationOutcome {
-        val response = try {
-            parser.parse(deviceResponse)                        // 1. base64url -> CBOR
-        } catch (exception: ValidationException) {
-            return rejected(exception)
-        }
         val documents = try {
+            val response = parser.parse(deviceResponse)         // 1. base64url -> CBOR
             validateVersion(response)                           // 2. version = 1.x
             validateStatus(response)                            // 3a. status = 0
             validateDocumentsPresent(response)                  // 3b. documents is a non-empty array
             parser.readDocuments(response)
         } catch (exception: ValidationException) {
-            // documentErrors can say why the wallet returned no document.
-            return rejected(exception, response.documentErrors)
+            logger.warning("DeviceResponse rejected: ${exception.errorMessage}")
+            return PresentationOutcome(exception.toResult())
         }
 
-        val documentOutcomes = mutableListOf<DocumentOutcome>()
-        for ((index, document) in documents.withIndex()) {
-            val outcome = try {
-                verifyDocument(index, document, sessionTranscript)
-            } catch (exception: Exception) {
-                logger.log(Level.WARNING, "Document $index could not be verified", exception)
-                val failure = (exception as? ValidationException)?.toResult() ?: VerificationResult(
-                    false,
-                    "$EXCEPTION_DURING_VERIFICATION${exception.message}",
-                    ERROR_CODE_VERIFICATION_FAILED
-                )
-                failed(document, failure, issuerProof = null, holderProof = null)
-            }
-            documentOutcomes.add(outcome)
+        val documentOutcomes = documents.mapIndexed { index, document ->
+            verifyDocument(index, document, sessionTranscript)
         }
-        return PresentationOutcome(overallResult(documentOutcomes), documentOutcomes, response.documentErrors)
+        return PresentationOutcome(holderProofOfAll(documentOutcomes), documentOutcomes)
     }
 
     private fun verifyDocument(index: Int, document: ReceivedDocument, sessionTranscript: Array): DocumentOutcome {
-        // docType, issuerSigned and deviceSigned are present
+        val credential = document.issuerSignedBytes?.let { Base64Encoder().encodeToBase64Url(it) } ?: ""
+
+        // 4-5. the issuer proof
+        val issuer = try {
+            verifyIssuerProof(index, document, credential)
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Document $index issuer proof could not be checked", exception)
+            return DocumentOutcome(credential, unexpected(exception), HOLDER_PROOF_NOT_CHECKED)
+        }
+        // A verified MSO means docType and deviceSigned were present.
+        val mso = issuer.mso
         val docType = document.docType
-        val issuerSigned = document.issuerSigned
-        val issuerSignedBytes = document.issuerSignedBytes
         val deviceSigned = document.deviceSigned
-        if (docType == null || issuerSigned == null || issuerSignedBytes == null || deviceSigned == null) {
-            logger.warning("Document $index is malformed")
-            val malformed = VerificationResult(false, ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-            return failed(document, malformed, issuerProof = null, holderProof = null)
-        }
-        if (!hasOnlyIssuerSignedKeys(issuerSigned)) {
-            logger.warning("Document $index issuerSigned is not { ? nameSpaces, issuerAuth }")
-            val invalid = VerificationResult(false, ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE)
-            return failed(document, invalid, invalid, holderProof = null)
-        }
-
-        // 4. issuerSigned: the same checks as an mso_mdoc credential, on the bytes as received
-        val credential = Base64Encoder().encodeToBase64Url(issuerSignedBytes)
-        val issuerProof = credentialsVerifier.verify(credential, CredentialFormat.MSO_MDOC, mdocStrictProfile = mdocStrictProfile)
-        if (!issuerProof.verificationStatus) {
-            logger.warning("Document $index issuer proof failed: ${issuerProof.verificationErrorCode}")
-            return failed(document, issuerProof, issuerProof, holderProof = null)
-        }
-        val credentialData = MsoMdocVerifiableCredential().parse(credential, captureRawNameSpaces = false).second
-
-        // 5. docType = MSO docType
-        if ((credentialData.mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != docType) {
-            logger.warning("Document $index docType does not match the MSO docType")
-            val mismatch = VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE)
-            return failed(document, mismatch, mismatch, holderProof = null)
+        if (mso == null || docType == null || deviceSigned == null) {
+            return DocumentOutcome(credential, issuer.result, HOLDER_PROOF_NOT_CHECKED)
         }
 
         // 6. deviceSigned: the holder proof, now that the MSO (and so its deviceKey) is trusted
-        val holder = holderProof.verify(
-            deviceSigned,
-            docType,
-            document.deviceNameSpacesBytes,
-            credentialData.mso,
-            sessionTranscript
-        )
-        if (!holder.result.verificationStatus) {
-            logger.warning("Document $index holder proof failed: ${holder.result.verificationErrorCode}")
-            return failed(document, holder.result, issuerProof, holder.result)
+        val holder = try {
+            holderProof.verify(
+                deviceSigned,
+                docType,
+                document.deviceNameSpacesBytes,
+                mso,
+                sessionTranscript
+            )
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Document $index holder proof could not be checked", exception)
+            unexpected(exception)
+        }
+        if (!holder.verificationStatus) {
+            logger.warning("Document $index holder proof failed: ${holder.verificationErrorCode}")
+        }
+        return DocumentOutcome(credential, issuer.result, holder)
+    }
+
+    /** @param mso the verified MSO; null when [result] failed. */
+    private class IssuerProof(val result: VerificationResult, val mso: Map? = null)
+
+    private fun verifyIssuerProof(index: Int, document: ReceivedDocument, credential: String): IssuerProof {
+        // docType, issuerSigned and deviceSigned are present
+        val docType = document.docType
+        val issuerSigned = document.issuerSigned
+        if (docType == null || issuerSigned == null || credential.isEmpty() || document.deviceSigned == null) {
+            logger.warning("Document $index is malformed")
+            return IssuerProof(VerificationResult(false, ERROR_MESSAGE_INVALID_DOCUMENT, ERROR_CODE_INVALID_DEVICE_RESPONSE))
+        }
+        if (!hasOnlyIssuerSignedKeys(issuerSigned)) {
+            logger.warning("Document $index issuerSigned is not { ? nameSpaces, issuerAuth }")
+            return IssuerProof(VerificationResult(false, ERROR_MESSAGE_INVALID_ISSUER_SIGNED, ERROR_CODE_INVALID_DEVICE_RESPONSE))
         }
 
-        // 7. The result, with the claims; a value that cannot be returned fails the document with its own code
-        val issuerSignedClaims: Claims
-        val deviceSignedClaims: Claims
-        try {
-            issuerSignedClaims = issuerSignedClaims(credentialData)
-            deviceSignedClaims = deviceSignedClaims(holder.elements)
-        } catch (exception: ValidationException) {
-            logger.warning("Document $index has an element value that cannot be returned")
-            return failed(document, exception.toResult(), issuerProof, holder.result)
+        // 4. issuerSigned: the same checks as an mso_mdoc credential, on the bytes as received
+        val issuerProof = credentialsVerifier.verify(credential, CredentialFormat.MSO_MDOC, mdocStrictProfile = mdocStrictProfile)
+        if (!issuerProof.verificationStatus) {
+            logger.warning("Document $index issuer proof failed: ${issuerProof.verificationErrorCode}")
+            return IssuerProof(issuerProof)
         }
-        val result = MsoMdocDocumentVerificationResult(
-            docType = docType,
-            verificationResult = issuerProof,
-            issuerProofResult = issuerProof,
-            holderProofResult = holder.result,
-            issuerSignedClaims = issuerSignedClaims,
-            deviceSignedClaims = deviceSignedClaims,
-            elementErrors = document.elementErrors,
-        )
-        return DocumentOutcome(result, credential)
+        val mso = MsoMdocVerifiableCredential().parse(credential, captureRawNameSpaces = false).second.mso
+
+        // 5. docType = MSO docType
+        if ((mso.getOrNull(DOC_TYPE) as? UnicodeString)?.string != docType) {
+            logger.warning("Document $index docType does not match the MSO docType")
+            return IssuerProof(VerificationResult(false, ERROR_MESSAGE_DOC_TYPE_MISMATCH, ERROR_CODE_INVALID_DOC_TYPE))
+        }
+        return IssuerProof(issuerProof, mso)
     }
 
     private fun validateVersion(response: ReceivedDeviceResponse) {
@@ -236,58 +234,15 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             issuerSigned.keys.all { it in ISSUER_SIGNED_KEYS }
     }
 
-    /** The issuer-signed elements; the issuer proof has checked their digests. */
-    private fun issuerSignedClaims(credentialData: MsoMdocCredentialData): Claims {
-        val claims = linkedMapOf<String, MutableMap<String, Any?>>()
-        for (item in decodeIssuerSignedItems(credentialData.issuerSigned.namespaces)) {
-            val namespaceClaims = claims.getOrPut(item.namespace) { linkedMapOf() }
-            namespaceClaims[item.elementIdentifier] = item.elementValue.toKotlinValue()
-        }
-        return claims
-    }
+    /** The first failed holder proof, in document order, or success when every document passed. */
+    private fun holderProofOfAll(documents: List<DocumentOutcome>): VerificationResult =
+        documents.map { it.holderProof }.firstOrNull { !it.verificationStatus } ?: VerificationResult(true, "", "")
 
-    private fun deviceSignedClaims(elements: DataElements): Claims {
-        val claims = linkedMapOf<String, kotlin.collections.Map<String, Any?>>()
-        for ((namespace, namespaceElements) in elements) {
-            val namespaceClaims = linkedMapOf<String, Any?>()
-            for ((identifier, value) in namespaceElements) {
-                namespaceClaims[identifier] = value.toKotlinValue()
-            }
-            claims[namespace] = namespaceClaims
-        }
-        return claims
-    }
-
-    private fun failed(
-        document: ReceivedDocument,
-        result: VerificationResult,
-        issuerProof: VerificationResult?,
-        holderProof: VerificationResult?,
-    ) = DocumentOutcome(
-        MsoMdocDocumentVerificationResult(
-            document.docType,
-            result,
-            issuerProof,
-            holderProof,
-            elementErrors = document.elementErrors
-        )
+    private fun unexpected(exception: Exception) = (exception as? ValidationException)?.toResult() ?: VerificationResult(
+        false,
+        "$EXCEPTION_DURING_VERIFICATION${exception.message}",
+        ERROR_CODE_VERIFICATION_FAILED
     )
-
-    private fun rejected(
-        exception: ValidationException,
-        documentErrors: List<MsoMdocDocumentError> = emptyList(),
-    ): PresentationOutcome {
-        logger.warning("DeviceResponse rejected: ${exception.errorMessage}")
-        return PresentationOutcome(exception.toResult(), documentErrors = documentErrors)
-    }
-
-    private fun overallResult(documents: List<DocumentOutcome>): VerificationResult {
-        val results = documents.map { it.result.verificationResult }
-        val firstFailure = results.firstOrNull { !it.verificationStatus }
-        if (firstFailure != null) return firstFailure
-        // All verified; surface a soft warning such as ERR_VC_EXPIRED if any document has one.
-        return results.firstOrNull { it.verificationErrorCode.isNotEmpty() } ?: VerificationResult(true, "", "")
-    }
 
     private fun ValidationException.toResult() = VerificationResult(false, errorMessage, errorCode)
 }

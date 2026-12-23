@@ -1,6 +1,8 @@
 package io.mosip.vercred.vcverifier
 
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -14,59 +16,76 @@ import testutils.readClasspathFile
  */
 internal class MsoMdocPresentationSamplesTest {
 
-    @ParameterizedTest(name = "{0} -> {1} {2}")
+    /**
+     * @param vcCode the code of the first `vcResults` entry that is not a plain success (issuer proof),
+     *   '' when every entry passed, or '-' when there is none because the DeviceResponse was rejected.
+     * @param proofCode the `proofVerificationResult` code (holder proof), '' when it passed.
+     */
+    @ParameterizedTest(name = "{0} -> vc {1}, proof {2}")
     @CsvSource(
-        "valid, true, ''",
-        "valid-selective-disclosure, true, ''",
-        "valid-two-documents, true, ''",
-        "valid-device-signed-element, true, ''",
+        "valid, '', ''",
+        "valid-selective-disclosure, '', ''",
+        "valid-two-documents, '', ''",
+        "valid-device-signed-element, '', ''",
         // Expiry is a soft result: true with a code, as for credentials.
-        "expired, true, ERR_VC_EXPIRED",
+        "expired, ERR_VC_EXPIRED, ''",
         // Holder proof
-        "wrong-nonce, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "wrong-client-id, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "wrong-response-uri, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "wrong-jwk-thumbprint, false, ERR_INVALID_DEVICE_SIGNATURE",
+        "wrong-nonce, '', ERR_INVALID_DEVICE_SIGNATURE",
+        "wrong-client-id, '', ERR_INVALID_DEVICE_SIGNATURE",
+        "wrong-response-uri, '', ERR_INVALID_DEVICE_SIGNATURE",
+        "wrong-jwk-thumbprint, '', ERR_INVALID_DEVICE_SIGNATURE",
         // Signed over a null jwkThumbprint, but the verifier asked for an encrypted response.
-        "valid-unencrypted-response, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "wrong-device-key, false, ERR_INVALID_DEVICE_SIGNATURE",
-        "unsupported-device-alg, false, ERR_INVALID_DEVICE_AUTH",
-        "device-signature-and-mac, false, ERR_INVALID_DEVICE_AUTH",
-        "missing-device-auth, false, ERR_INVALID_DEVICE_AUTH",
-        "device-mac, false, ERR_UNSUPPORTED_DEVICE_AUTH",
-        "missing-device-key, false, ERR_INVALID_DEVICE_KEY",
-        "unauthorized-device-signed-element, false, ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT",
-        // Issuer proof
-        "doctype-mismatch, false, ERR_INVALID_DOC_TYPE",
-        "tampered-element, false, ERR_LIKELY_TAMPERED",
-        "second-document-invalid, false, ERR_LIKELY_TAMPERED",
-        "invalid-issuer-signature, false, ERR_SIGNATURE_VERIFICATION_FAILED",
+        "valid-unencrypted-response, '', ERR_INVALID_DEVICE_SIGNATURE",
+        "wrong-device-key, '', ERR_INVALID_DEVICE_SIGNATURE",
+        "unsupported-device-alg, '', ERR_INVALID_DEVICE_AUTH",
+        "device-signature-and-mac, '', ERR_INVALID_DEVICE_AUTH",
+        "missing-device-auth, '', ERR_INVALID_DEVICE_AUTH",
+        "device-mac, '', ERR_UNSUPPORTED_DEVICE_AUTH",
+        "missing-device-key, '', ERR_INVALID_DEVICE_KEY",
+        "unauthorized-device-signed-element, '', ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT",
+        // Issuer proof: the holder proof of that document cannot be checked
+        "doctype-mismatch, ERR_INVALID_DOC_TYPE, ERR_HOLDER_PROOF_NOT_CHECKED",
+        "tampered-element, ERR_LIKELY_TAMPERED, ERR_HOLDER_PROOF_NOT_CHECKED",
+        "second-document-invalid, ERR_LIKELY_TAMPERED, ERR_HOLDER_PROOF_NOT_CHECKED",
+        "invalid-issuer-signature, ERR_SIGNATURE_VERIFICATION_FAILED, ERR_HOLDER_PROOF_NOT_CHECKED",
+        // Document structure
+        "missing-device-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
+        "missing-issuer-signed, ERR_INVALID_DEVICE_RESPONSE, ERR_HOLDER_PROOF_NOT_CHECKED",
         // DeviceResponse structure
-        "unsupported-version, false, ERR_INVALID_DEVICE_RESPONSE",
-        "missing-device-signed, false, ERR_INVALID_DEVICE_RESPONSE",
-        "missing-issuer-signed, false, ERR_INVALID_DEVICE_RESPONSE",
-        "trailing-bytes, false, ERR_INVALID_DEVICE_RESPONSE",
-        "duplicate-map-key, false, ERR_INVALID_DEVICE_RESPONSE",
-        "malformed-cbor, false, ERR_INVALID_DEVICE_RESPONSE",
-        "huge-declared-length, false, ERR_INVALID_DEVICE_RESPONSE",
-        "deeply-nested, false, ERR_INVALID_DEVICE_RESPONSE",
-        "non-zero-status, false, ERR_DEVICE_RESPONSE_STATUS",
-        "missing-documents, false, ERR_DEVICE_RESPONSE_STATUS",
-        "empty-documents, false, ERR_DEVICE_RESPONSE_STATUS",
+        "unsupported-version, -, ERR_INVALID_DEVICE_RESPONSE",
+        "trailing-bytes, -, ERR_INVALID_DEVICE_RESPONSE",
+        "duplicate-map-key, -, ERR_INVALID_DEVICE_RESPONSE",
+        "malformed-cbor, -, ERR_INVALID_DEVICE_RESPONSE",
+        "huge-declared-length, -, ERR_INVALID_DEVICE_RESPONSE",
+        "deeply-nested, -, ERR_INVALID_DEVICE_RESPONSE",
+        "non-zero-status, -, ERR_DEVICE_RESPONSE_STATUS",
+        "missing-documents, -, ERR_DEVICE_RESPONSE_STATUS",
+        "empty-documents, -, ERR_DEVICE_RESPONSE_STATUS",
     )
-    fun `presentation sample gives its expected result`(name: String, status: Boolean, errorCode: String) {
+    fun `presentation sample gives its expected result`(name: String, vcCode: String, proofCode: String) {
         val result = verifyPresentation(name, DEFAULT_SESSION.jwkThumbprint)
 
-        assertEquals(errorCode, result.verificationErrorCode, result.verificationMessage)
-        assertEquals(status, result.verificationStatus)
+        val proof = result.proofVerificationResult
+        assertEquals(proofCode, proof.verificationErrorCode, proof.verificationMessage)
+        assertEquals(proofCode.isEmpty(), proof.verificationStatus)
+        if (vcCode == "-") {
+            assertTrue(result.vcResults.isEmpty())
+            return
+        }
+        assertTrue(result.vcResults.isNotEmpty())
+        val vc = result.vcResults.map { it.verificationResult }
+            .firstOrNull { !it.verificationStatus || it.verificationErrorCode.isNotEmpty() }
+        assertEquals(vcCode, vc?.verificationErrorCode.orEmpty(), vc?.verificationMessage)
+        if (vc != null) assertEquals(vcCode == ERROR_CODE_VC_EXPIRED, vc.verificationStatus)
     }
 
     @Test
     fun `unencrypted presentation sample passes with a null jwkThumbprint`() {
         val result = verifyPresentation("valid-unencrypted-response", jwkThumbprint = null)
 
-        assertEquals("", result.verificationErrorCode, result.verificationMessage)
-        assertEquals(true, result.verificationStatus)
+        assertEquals("", result.proofVerificationResult.verificationErrorCode, result.proofVerificationResult.verificationMessage)
+        assertTrue(result.proofVerificationResult.verificationStatus)
+        assertTrue(result.vcResults.single().verificationResult.verificationStatus)
     }
 
     private fun verifyPresentation(name: String, jwkThumbprint: ByteArray?) =
@@ -76,5 +95,5 @@ internal class MsoMdocPresentationSamplesTest {
             DEFAULT_SESSION.nonce,
             jwkThumbprint,
             DEFAULT_SESSION.responseUri,
-        ).verificationResult
+        )
 }
