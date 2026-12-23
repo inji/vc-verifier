@@ -69,12 +69,12 @@ not in `statusPurposeList`. It does not mean the status is valid, so handle it a
 
 | Check | Rule | Code |
 |---|---|---|
-| Encoding | base64url, one CBOR map, definite-length, at most 64 nesting levels; no repeated keys in the DeviceResponse map | `ERR_INVALID_DEVICE_RESPONSE` |
+| Encoding | base64url, one CBOR map, definite-length, at most 64 nesting levels; no repeated keys in the DeviceResponse map, text or not | `ERR_INVALID_DEVICE_RESPONSE` |
 | `version` | major version 1 (`1.x`), as for the MSO | `ERR_INVALID_DEVICE_RESPONSE` |
 | `status` | `0` | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | present and not empty | `ERR_DEVICE_RESPONSE_STATUS` |
 | `documents` | exactly one document: in OpenID4VP each mdoc comes in its own `DeviceResponse`, also with DCQL `multiple: true`. More than one is rejected, never partly checked | `ERR_INVALID_DEVICE_RESPONSE` |
-| Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys in the document, `issuerSigned`, `deviceSigned` or `deviceAuth` | `ERR_INVALID_DEVICE_RESPONSE` |
+| Document | text `docType`, `issuerSigned` map, `deviceSigned` map; no repeated keys, text or not, in the document, `issuerSigned`, `deviceSigned` or `deviceAuth` | `ERR_INVALID_DEVICE_RESPONSE` |
 | `issuerSigned` | Exactly `{ issuerAuth, ? nameSpaces }`. The wrapper shapes accepted for credentials are not accepted here | `ERR_INVALID_DEVICE_RESPONSE` |
 
 **Issuer proof**
