@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.presentation.msomdoc
+package io.mosip.vercred.vcverifier.presentationverifier.msomdoc
 
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.NegativeInteger
@@ -13,14 +13,14 @@ import java.security.interfaces.ECPublicKey
 import co.nstant.`in`.cbor.model.Map as CborMap
 
 /** The device key checks; the rest of the holder proof is tested through PresentationVerifierMsoMdocTest. */
-class MsoMdocHolderProofTest {
+class MsoMdocHolderProofVerifierTest {
 
     @Test
     fun `P-256 COSE_Key decodes to the same public key`() {
         val keyPair = MsoMdocDeviceResponseTestDataGenerator.newDeviceKeyPair()
         val publicKey = keyPair.public as ECPublicKey
 
-        val decoded = MsoMdocHolderProof().toPublicKey(MsoMdocDeviceResponseTestDataGenerator.coseKey(publicKey)) as ECPublicKey
+        val decoded = MsoMdocHolderProofVerifier().toPublicKey(MsoMdocDeviceResponseTestDataGenerator.coseKey(publicKey)) as ECPublicKey
 
         assertEquals(publicKey.w, decoded.w)
     }
@@ -44,7 +44,7 @@ class MsoMdocHolderProofTest {
         }
 
         listOf(offCurve, p384, okp, null, CborMap()).forEach { key ->
-            val exception = assertThrows<ValidationException> { MsoMdocHolderProof().toPublicKey(key) }
+            val exception = assertThrows<ValidationException> { MsoMdocHolderProofVerifier().toPublicKey(key) }
             assertEquals(ERROR_CODE_INVALID_DEVICE_KEY, exception.errorCode)
         }
     }

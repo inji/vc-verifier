@@ -33,8 +33,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIA
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_PROOF_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
-import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocPresentationVerifier
-import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocSessionTranscript
+import io.mosip.vercred.vcverifier.presentationverifier.msomdoc.MsoMdocPresentationVerifier
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -61,6 +60,7 @@ import io.mosip.vercred.vcverifier.signature.impl.ED25519SignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.signature.impl.ES256KSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.signature.impl.ES256SignatureVerifierImpl
+import io.mosip.vercred.vcverifier.utils.MsoMdocSessionTranscript
 import io.mosip.vercred.vcverifier.utils.Util
 import io.mosip.vercred.vcverifier.utils.asIterable
 import org.json.JSONArray

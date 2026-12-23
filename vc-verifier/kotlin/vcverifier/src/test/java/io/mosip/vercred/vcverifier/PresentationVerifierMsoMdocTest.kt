@@ -35,7 +35,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPO
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResultV2
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocHolderProof
+import io.mosip.vercred.vcverifier.presentationverifier.msomdoc.MsoMdocHolderProofVerifier
 import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator
 import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator.MDL_NAMESPACE
 import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator
@@ -659,16 +659,16 @@ internal class PresentationVerifierMsoMdocTest {
     @Test
     fun `unexpected exception in the holder proof fails only the holder proof`() {
         val response = generator.deviceResponse(listOf(document()))
-        mockkConstructor(MsoMdocHolderProof::class)
+        mockkConstructor(MsoMdocHolderProofVerifier::class)
         try {
-            every { anyConstructed<MsoMdocHolderProof>().toPublicKey(any()) } throws IllegalStateException("boom")
+            every { anyConstructed<MsoMdocHolderProofVerifier>().toPublicKey(any()) } throws IllegalStateException("boom")
 
             val result = verify(response)
 
             assertFailure(ERROR_CODE_VERIFICATION_FAILED, result.proofVerificationResult)
             assertSuccess(result.vcResults.single().verificationResult)
         } finally {
-            unmockkConstructor(MsoMdocHolderProof::class)
+            unmockkConstructor(MsoMdocHolderProofVerifier::class)
         }
     }
 

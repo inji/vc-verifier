@@ -14,6 +14,13 @@ base64url CBOR. Base45 (QR transport) is not accepted.
 All checks run for every shape. `nameSpaces` is optional (ISO 18013-5): when it is missing, no
 issuer-signed element is disclosed. If a namespace is repeated, the last one is used.
 
+An `IssuerSignedItem` that repeats a key is rejected with `ERR_INVALID_ISSUER_SIGNED_ITEM`, because
+its decoded value could differ from the bytes that were hashed.
+
+The CBOR is checked before it is decoded: nesting deeper than 64 levels (arrays, maps, tags and
+indefinite-length strings each count as one level), or a length beyond the data, is rejected. The
+credential then fails with `ERR_GENERIC` instead of exhausting memory or the stack.
+
 ## Checks
 
 **Validation (before the signature)**

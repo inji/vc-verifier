@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.presentation.msomdoc
+package io.mosip.vercred.vcverifier.utils
 
 import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.Map
@@ -43,7 +43,7 @@ internal class ReceivedDocument(
 
 /**
  * Reads an ISO 18013-5 `DeviceResponse`. It only reads data: the rules are checked by
- * [MsoMdocPresentationVerifier]. It throws [ValidationException] when the data cannot be read:
+ * [io.mosip.vercred.vcverifier.presentationverifier.msomdoc.MsoMdocPresentationVerifier]. It throws [ValidationException] when the data cannot be read:
  * not CBOR, a document without its parts, or a repeated map key (the decoded value could then
  * differ from the bytes that are hashed or signed). Indefinite-length encoding is rejected by
  * [CborByteScanner].
@@ -72,19 +72,15 @@ internal class DeviceResponseParser {
      * Call it once `documents` is known to be an array of exactly one document.
      */
     fun readDocument(response: ReceivedDeviceResponse): ReceivedDocument {
-        var documentBytes: ByteArray? = null
-        try {
-            val scanner = CborByteScanner(response.bytes)
-            forEachTextKey(scanner) { key ->
-                if (key != DOCUMENTS) return@forEachTextKey false
-                require(scanner.readArraySize() == 1) { "documents must have exactly one entry" }
-                documentBytes = scanner.takeItemBytes()
-                true
-            }
+        val documentBytes = try {
+            val documents = readRawValues(response.bytes)[DOCUMENTS] ?: throw invalidDeviceResponse("documents is missing")
+            val scanner = CborByteScanner(documents)
+            require(scanner.readArraySize() == 1) { "documents must have exactly one entry" }
+            scanner.takeItemBytes()
         } catch (exception: IllegalArgumentException) {
             throw invalidDeviceResponse("documents cannot be read: ${exception.message}")
         }
-        return parseDocument(documentBytes ?: throw invalidDeviceResponse("documents is missing"))
+        return parseDocument(documentBytes)
     }
 
     private fun parseDocument(documentBytes: ByteArray): ReceivedDocument {
@@ -96,65 +92,48 @@ internal class DeviceResponseParser {
         if (docType == null || issuerSigned == null || deviceSigned == null) throw invalidDocument()
 
         // The raw bytes, and no repeated key in the document, issuerSigned, deviceSigned or deviceAuth.
-        var issuerSignedBytes: ByteArray? = null
-        var deviceNameSpacesBytes: ByteArray? = null
-        try {
-            val scanner = CborByteScanner(documentBytes)
-            forEachTextKey(scanner) { key ->
-                when (key) {
-                    ISSUER_SIGNED -> {
-                        val bytes = scanner.takeItemBytes()
-                        forEachTextKey(CborByteScanner(bytes)) { false }
-                        issuerSignedBytes = bytes
-                    }
-                    DOCUMENT_DEVICE_SIGNED -> forEachTextKey(scanner) { deviceSignedKey ->
-                        when (deviceSignedKey) {
-                            NAME_SPACES -> deviceNameSpacesBytes = scanner.takeItemBytes()
-                            DEVICE_SIGNED_DEVICE_AUTH -> forEachTextKeyIfMap(scanner) { false }
-                        }
-                        deviceSignedKey == NAME_SPACES || deviceSignedKey == DEVICE_SIGNED_DEVICE_AUTH
-                    }
-                }
-                key == ISSUER_SIGNED || key == DOCUMENT_DEVICE_SIGNED
-            }
+        val (issuerSignedBytes, deviceNameSpacesBytes) = try {
+            val rawDocument = readRawValues(documentBytes)
+            val issuerSignedBytes = rawDocument[ISSUER_SIGNED] ?: throw invalidDocument()
+            readRawValues(issuerSignedBytes)
+            val rawDeviceSigned = readRawValues(rawDocument[DOCUMENT_DEVICE_SIGNED] ?: throw invalidDocument())
+            rawDeviceSigned[DEVICE_SIGNED_DEVICE_AUTH]?.let { if (isMap(it)) readRawValues(it) }
+            issuerSignedBytes to rawDeviceSigned[NAME_SPACES]
         } catch (exception: IllegalArgumentException) {
             throw invalidDocument()
         }
         return ReceivedDocument(
             docType = docType,
             issuerSigned = issuerSigned,
-            issuerSignedBytes = issuerSignedBytes ?: throw invalidDocument(),
+            issuerSignedBytes = issuerSignedBytes,
             deviceSigned = deviceSigned,
             deviceNameSpacesBytes = deviceNameSpacesBytes,
         )
     }
 
-    /** [forEachTextKey] for a map; any other item is skipped. */
-    private fun forEachTextKeyIfMap(scanner: CborByteScanner, onKey: (String) -> Boolean) {
-        if (scanner.peekMajor() == MAJOR_MAP) forEachTextKey(scanner, onKey) else scanner.skipItem()
+    /**
+     * The raw bytes of each value in a map, by text key. Values with other keys are skipped. Any
+     * repeated key, text or not, throws [ValidationException].
+     */
+    private fun readRawValues(mapBytes: ByteArray): kotlin.collections.Map<String, ByteArray> {
+        val scanner = CborByteScanner(mapBytes)
+        val values = mutableMapOf<String, ByteArray>()
+        // Other keys are compared by decoded value, so two encodings of one key still count as a repeat.
+        val otherKeys = mutableSetOf<DataItem>()
+        repeat(scanner.readMapSize()) {
+            if (scanner.peekMajor() == MAJOR_TEXT_STRING) {
+                val key = scanner.readTextString()
+                if (values.put(key, scanner.takeItemBytes()) != null) throw repeatedKey()
+            } else {
+                val key = BoundedCborDecoder.decode(scanner.takeItemBytes()).single()
+                if (!otherKeys.add(key)) throw repeatedKey()
+                scanner.skipItem()
+            }
+        }
+        return values
     }
 
-    /**
-     * Walks a map. For each text key, [onKey] either reads the value and returns true, or returns
-     * false so the value is skipped. Non-text keys and their values are skipped. Any repeated key,
-     * text or not, throws [ValidationException].
-     */
-    private fun forEachTextKey(scanner: CborByteScanner, onKey: (String) -> Boolean) {
-        val seenText = mutableSetOf<String>()
-        // Other keys are compared by decoded value, so two encodings of one key still count as a repeat.
-        val seenOther = mutableSetOf<DataItem>()
-        repeat(scanner.readMapSize()) {
-            if (scanner.peekMajor() != MAJOR_TEXT_STRING) {
-                val key = BoundedCborDecoder.decode(scanner.takeItemBytes()).single()
-                if (!seenOther.add(key)) throw repeatedKey()
-                scanner.skipItem()
-                return@repeat
-            }
-            val key = scanner.readTextString()
-            if (!seenText.add(key)) throw repeatedKey()
-            if (!onKey(key)) scanner.skipItem()
-        }
-    }
+    private fun isMap(itemBytes: ByteArray) = CborByteScanner(itemBytes).peekMajor() == MAJOR_MAP
 
     private fun repeatedKey(): ValidationException {
         // The key comes from the wallet, so it is not logged.

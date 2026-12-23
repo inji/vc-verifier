@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.presentation.msomdoc
+package io.mosip.vercred.vcverifier.utils
 
 import co.nstant.`in`.cbor.model.SimpleValue
 import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator

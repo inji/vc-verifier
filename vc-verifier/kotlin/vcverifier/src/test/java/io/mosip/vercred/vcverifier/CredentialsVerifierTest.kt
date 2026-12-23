@@ -44,6 +44,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 import org.threeten.bp.Clock
 import org.threeten.bp.Instant
@@ -245,6 +247,19 @@ class CredentialsVerifierTest {
 
         assertFalse(result.verificationStatus)
         assertEquals(ERROR_CODE_VERIFICATION_FAILED, result.verificationErrorCode)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsafeCborMdocCredentials")
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `unsafe CBOR in an mso_mdoc credential returns a failed result instead of crashing`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        credential: String,
+    ) {
+        val result = CredentialsVerifier().verify(credential, MSO_MDOC)
+
+        assertFalse(result.verificationStatus)
+        assertEquals(ERROR_CODE_GENERIC, result.verificationErrorCode)
     }
 
     @Test
@@ -831,5 +846,21 @@ class CredentialsVerifierTest {
         issuerSigned.remove(UnicodeString("nameSpaces"))
         if (nameSpaces != null) issuerSigned.put(UnicodeString("nameSpaces"), nameSpaces)
         return Base64.getUrlEncoder().withoutPadding().encodeToString(CborDataItemUtils.toByteArray(decoded))
+    }
+
+    /**
+     * Shape A credentials whose `issuerAuth` cbor-java alone cannot decode safely: it recurses once per
+     * nesting level and allocates from the declared length, which ends in an Error, not an Exception.
+     */
+    fun unsafeCborMdocCredentials(): List<Arguments> {
+        val issuerAuthKey = byteArrayOf(0x6a) + "issuerAuth".toByteArray()
+        fun credential(issuerAuth: ByteArray) =
+            Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0xa1.toByte()) + issuerAuthKey + issuerAuth)
+        val nesting = 100_000
+        return listOf(
+            Arguments.of("deeply nested", credential(ByteArray(nesting) { 0x81.toByte() } + 0x00)),
+            // A byte string that declares 2^31 - 1 bytes and carries none.
+            Arguments.of("huge declared length", credential(byteArrayOf(0x5a, 0x7f, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))),
+        )
     }
 }

@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.presentation.msomdoc
+package io.mosip.vercred.vcverifier.presentationverifier.msomdoc
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.DataItem
@@ -23,6 +23,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_C
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_RESPONSE_STATUS
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_RESPONSE_STATUS_OK
+import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_AUTH
@@ -38,6 +39,9 @@ import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Base64Encoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
+import io.mosip.vercred.vcverifier.utils.DeviceResponseParser
+import io.mosip.vercred.vcverifier.utils.ReceivedDeviceResponse
+import io.mosip.vercred.vcverifier.utils.ReceivedDocument
 import java.math.BigInteger
 import java.util.logging.Level
 import java.util.logging.Logger
@@ -63,7 +67,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     private val logger = Logger.getLogger(MsoMdocPresentationVerifier::class.java.name)
     private val parser = DeviceResponseParser()
     private val credentialsVerifier = CredentialsVerifier()
-    private val holderProof = MsoMdocHolderProof()
+    private val holderProofVerifier = MsoMdocHolderProofVerifier()
 
     /** The issuer proof, and the verified MSO when it passed. */
     private class IssuerSignedResult(val result: VerificationResult, val mso: Map? = null)
@@ -98,7 +102,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
             holderProofNotChecked()
         } else {
             try {
-                holderProof.verify(document, mso, sessionTranscript)
+                holderProofVerifier.verify(document, mso.getOrNull(MSO_DEVICE_KEY_INFO), sessionTranscript)
             } catch (exception: Exception) {
                 logger.log(Level.WARNING, "Holder proof could not be checked", exception)
                 unexpected(exception)

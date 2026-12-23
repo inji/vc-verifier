@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.presentation.msomdoc
+package io.mosip.vercred.vcverifier.presentationverifier.msomdoc
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
@@ -31,7 +31,6 @@ import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_SIGNED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.KEY_AUTHORIZATIONS_DATA_ELEMENTS
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY
-import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY_INFO
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_KEY_AUTHORIZATIONS
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.COSE_ALG_HEADER_LABEL
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
@@ -42,6 +41,8 @@ import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
+import io.mosip.vercred.vcverifier.utils.MsoMdocSessionTranscript
+import io.mosip.vercred.vcverifier.utils.ReceivedDocument
 import org.bouncycastle.jce.ECNamedCurveTable
 import org.bouncycastle.jce.spec.ECNamedCurveSpec
 import java.security.KeyFactory
@@ -69,21 +70,21 @@ private const val UNCOMPRESSED_POINT_PREFIX: Byte = 0x04
  * `deviceSignature`. Run it only after the issuer proof has passed, so the MSO (and its `deviceKey`)
  * is trusted. `deviceMac` is not supported yet.
  */
-internal class MsoMdocHolderProof {
-    private val logger = Logger.getLogger(MsoMdocHolderProof::class.java.name)
+internal class MsoMdocHolderProofVerifier {
+    private val logger = Logger.getLogger(MsoMdocHolderProofVerifier::class.java.name)
 
     /**
      * Each step throws [ValidationException] with its own error code, which is returned as the result.
      * The device-signed elements are checked but not returned.
      *
      * @param document the document, as received.
-     * @param mso the verified MSO of the document.
+     * @param deviceKeyInfo `deviceKeyInfo` of the verified MSO; null when the MSO has none.
      * @param sessionTranscript the SessionTranscript of the flow, built by the caller.
      */
-    fun verify(document: ReceivedDocument, mso: Map, sessionTranscript: Array): VerificationResult {
+    fun verify(document: ReceivedDocument, deviceKeyInfo: DataItem?, sessionTranscript: Array): VerificationResult {
         try {
             // a. deviceKey from the MSO
-            val deviceKey = toPublicKey(mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_DEVICE_KEY))
+            val deviceKey = toPublicKey(deviceKeyInfo?.getOrNull(MSO_DEVICE_KEY))
 
             // b. deviceAuth holds deviceSignature only (deviceMac -> unsupported), a detached ES256 COSE_Sign1
             val deviceAuth = document.deviceSigned.getOrNull(DEVICE_SIGNED_DEVICE_AUTH) as? Map
@@ -107,7 +108,7 @@ internal class MsoMdocHolderProof {
             }
 
             // e. wallet-signed elements are allowed by keyAuthorizations
-            validateKeyAuthorizations(deviceNameSpaces, mso)
+            validateKeyAuthorizations(deviceNameSpaces, deviceKeyInfo)
             return VerificationResult(true, "", "")
         } catch (exception: ValidationException) {
             return VerificationResult(false, exception.errorMessage, exception.errorCode)
@@ -226,9 +227,9 @@ internal class MsoMdocHolderProof {
      * ? "dataElements": { + NameSpace => [+ DataElementIdentifier] } }. A device-signed element is
      * allowed when its whole namespace is authorized, or the element itself is.
      */
-    private fun validateKeyAuthorizations(deviceNameSpaces: DataElements, mso: Map) {
+    private fun validateKeyAuthorizations(deviceNameSpaces: DataElements, deviceKeyInfo: DataItem?) {
         if (deviceNameSpaces.isEmpty()) return
-        val keyAuthorizations = mso.getOrNull(MSO_DEVICE_KEY_INFO)?.getOrNull(MSO_KEY_AUTHORIZATIONS) as? Map
+        val keyAuthorizations = deviceKeyInfo?.getOrNull(MSO_KEY_AUTHORIZATIONS) as? Map
         val authorizedNameSpaces = textValues(keyAuthorizations?.getOrNull(NAME_SPACES))
         val authorizedElements = keyAuthorizations?.getOrNull(KEY_AUTHORIZATIONS_DATA_ELEMENTS) as? Map
 
