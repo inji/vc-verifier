@@ -6,16 +6,16 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import io.mosip.vercred.vcverifier.constants.CredentialFormat.MSO_MDOC
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_SUSPENSION
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_REVOCATION
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_SUSPENSION
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.CredentialVerificationSummary
 import io.mosip.vercred.vcverifier.exception.NetworkManagerClientExceptions
 import io.mosip.vercred.vcverifier.exception.StatusCheckErrorCode
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures.STATUS_URI
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures.STATUS_URI
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -25,11 +25,11 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import testutils.mockHttpBytesResponse
 
-class CredentialsVerifierMdocStatusTest {
+class CredentialsVerifierMsoMdocStatusTest {
 
     private val verifier = CredentialsVerifier()
-    private val mdocWithStatus = MdocStatusListFixtures.mdocWithStatus()
-    private val mdocNoStatus = MdocStatusListFixtures.mdocNoStatus()
+    private val mdocWithStatus = MsoMdocStatusListFixtures.mdocWithStatus()
+    private val mdocNoStatus = MsoMdocStatusListFixtures.mdocNoStatus()
 
     @BeforeEach
     fun setup() {
@@ -71,21 +71,21 @@ class CredentialsVerifierMdocStatusTest {
 
     @Test
     fun `bits 2 value 0 is VALID`() {
-        val result = verifyWith(MdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(0)))
+        val result = verifyWith(MsoMdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(0)))
 
         assertPassingStatus(result.credentialStatus)
     }
 
     @Test
     fun `bits 2 value 1 is INVALID`() {
-        val result = verifyWith(MdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(1)))
+        val result = verifyWith(MsoMdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(1)))
 
         assertFalse(result.credentialStatus.getValue(STATUS_PURPOSE_REVOCATION).isValid)
     }
 
     @Test
     fun `bits 2 value 3 is an error and not VALID`() {
-        val result = verifyWith(MdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(3)))
+        val result = verifyWith(MsoMdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(3)))
 
         assertTrue(result.verificationResult.verificationStatus)
         assertStatusError(result, StatusCheckErrorCode.STATUS_LIST_MALFORMED)
@@ -93,7 +93,7 @@ class CredentialsVerifierMdocStatusTest {
 
     @Test
     fun `bits 4 is STATUS_PROFILE_UNSUPPORTED`() {
-        val result = verifyWith(MdocStatusListFixtures.statusListCwt(bits = 4, valuesAtIndex = intArrayOf(0)))
+        val result = verifyWith(MsoMdocStatusListFixtures.statusListCwt(bits = 4, valuesAtIndex = intArrayOf(0)))
 
         assertStatusError(result, StatusCheckErrorCode.STATUS_PROFILE_UNSUPPORTED)
     }
@@ -103,7 +103,7 @@ class CredentialsVerifierMdocStatusTest {
         mockHttpBytesResponse(STATUS_URI, validCwt())
 
         val result = verifier.verifyAndGetCredentialStatus(
-            MdocStatusListFixtures.mdocExpired(),
+            MsoMdocStatusListFixtures.mdocExpired(),
             MSO_MDOC
         )
 
@@ -138,7 +138,7 @@ class CredentialsVerifierMdocStatusTest {
     @Test
     fun `bad signature returns matching error and status is not VALID`() {
         val result = verifyWith(
-            MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0), corruptSignature = true)
+            MsoMdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0), corruptSignature = true)
         )
 
         assertTrue(result.verificationResult.verificationStatus)
@@ -148,10 +148,10 @@ class CredentialsVerifierMdocStatusTest {
     @Test
     fun `wrong sub returns matching error and status is not VALID`() {
         val result = verifyWith(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
-                uri = MdocStatusListFixtures.WRONG_STATUS_URI
+                uri = MsoMdocStatusListFixtures.WRONG_STATUS_URI
             )
         )
 
@@ -161,10 +161,10 @@ class CredentialsVerifierMdocStatusTest {
     @Test
     fun `expired CWT returns matching error and status is not VALID`() {
         val result = verifyWith(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
-                exp = MdocStatusListFixtures.EXPIRED_EXP
+                exp = MsoMdocStatusListFixtures.EXPIRED_EXP
             )
         )
 
@@ -173,7 +173,7 @@ class CredentialsVerifierMdocStatusTest {
 
     @Test
     fun `idx out of range returns matching error and status is not VALID`() {
-        val result = verifyWith(MdocStatusListFixtures.emptyListCwt())
+        val result = verifyWith(MsoMdocStatusListFixtures.emptyListCwt())
 
         assertStatusError(result, StatusCheckErrorCode.STATUS_LIST_INDEX_OUT_OF_BOUNDS)
     }
@@ -181,7 +181,7 @@ class CredentialsVerifierMdocStatusTest {
     @Test
     fun `missing x5chain returns STATUS_LIST_UNTRUSTED_ISSUER`() {
         val result = verifyWith(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 includeX5chain = false
@@ -193,9 +193,9 @@ class CredentialsVerifierMdocStatusTest {
 
     @Test
     fun `CWT signed by an unrelated key is untrusted`() {
-        val attacker = MdocStatusListFixtures.generateKeyMaterial()
+        val attacker = MsoMdocStatusListFixtures.generateKeyMaterial()
         val result = verifyWith(
-            MdocStatusListFixtures.statusListCwt(
+            MsoMdocStatusListFixtures.statusListCwt(
                 bits = 1,
                 valuesAtIndex = intArrayOf(0),
                 keyMaterial = attacker
@@ -217,8 +217,8 @@ class CredentialsVerifierMdocStatusTest {
     @Test
     fun `checkStatus does not fetch when issuerAuth x5chain does not match the signature`() {
         mockHttpBytesResponse(STATUS_URI, validCwt())
-        val attacker = MdocStatusListFixtures.generateKeyMaterial()
-        val tampered = MdocStatusListFixtures.mdocWithStatus(certificate = attacker.certificate)
+        val attacker = MsoMdocStatusListFixtures.generateKeyMaterial()
+        val tampered = MsoMdocStatusListFixtures.mdocWithStatus(certificate = attacker.certificate)
 
         val status = MsoMdocVerifiableCredential().checkStatus(tampered, null)
 
@@ -233,7 +233,7 @@ class CredentialsVerifierMdocStatusTest {
     fun `statusPurposeList keeps only the requested mDoc purposes`() {
         mockHttpBytesResponse(
             STATUS_URI,
-            MdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(0))
+            MsoMdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(0))
         )
 
         val revocationOnly = verifier.verifyAndGetCredentialStatus(
@@ -333,7 +333,7 @@ class CredentialsVerifierMdocStatusTest {
         }
     }
 
-    private fun validCwt() = MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0))
-    private fun invalidCwt() = MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(1))
-    private fun suspendedCwt() = MdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(2))
+    private fun validCwt() = MsoMdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(0))
+    private fun invalidCwt() = MsoMdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(1))
+    private fun suspendedCwt() = MsoMdocStatusListFixtures.statusListCwt(bits = 2, valuesAtIndex = intArrayOf(2))
 }

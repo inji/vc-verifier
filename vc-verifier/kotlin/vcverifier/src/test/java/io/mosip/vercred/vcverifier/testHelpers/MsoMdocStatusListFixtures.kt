@@ -34,7 +34,7 @@ import java.util.Base64
 import java.util.Date
 import java.util.zip.Deflater
 
-object MdocStatusListFixtures {
+object MsoMdocStatusListFixtures {
     const val STATUS_URI = "https://example.com/statuslists/1"
     const val WRONG_STATUS_URI = "https://example.com/statuslists/other"
     const val STATUS_IDX = 0L

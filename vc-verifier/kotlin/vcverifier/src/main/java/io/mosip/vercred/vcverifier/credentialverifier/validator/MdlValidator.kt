@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl
+package io.mosip.vercred.vcverifier.credentialverifier.validator
 
 import co.nstant.`in`.cbor.model.Array
 import co.nstant.`in`.cbor.model.ByteString
@@ -20,12 +20,13 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_MDL_MANDATORY_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
+import io.mosip.vercred.vcverifier.constants.MdlConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypeValidator
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
@@ -40,13 +41,13 @@ import java.util.logging.Logger
  * mDL checks that run during validation, before the signature: ISO/IEC 18013-5 Table 5 / 7.2.4 /
  * 7.2.5 checks for the elements of namespace org.iso.18013.5.1, and issue_date vs validFrom.
  *
- * Runs only for docType org.iso.18013.5.1.mDL (chosen by MdocDocTypes).
+ * Runs only for docType org.iso.18013.5.1.mDL (chosen by MsoMdocDocTypes).
  *
  * The strict flag relaxes only the element type checks. driving_privileges structure, Latin-1 text,
  * mandatory elements, age consistency and issue_date always run; in relaxed mode a value of the
  * wrong type is skipped by them rather than reported, since reporting it is the type check's job.
  */
-internal object MdlValidator : MdocDocTypeValidator {
+internal object MdlValidator : MsoMdocDocTypeValidator {
 
     private val logger = Logger.getLogger(MdlValidator::class.java.name)
 

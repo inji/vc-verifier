@@ -83,6 +83,6 @@ data class VCResultWithCredentialStatusV2(
     val credentialStatus: Map<String, CredentialStatusResult>
 )
 
-enum class MdocCredentialStatus { VALID, INVALID, SUSPENDED }
+enum class MsoMdocCredentialStatus { VALID, INVALID, SUSPENDED }
 
 data class MsoStatusPointer(val uri: String, val idx: Long)

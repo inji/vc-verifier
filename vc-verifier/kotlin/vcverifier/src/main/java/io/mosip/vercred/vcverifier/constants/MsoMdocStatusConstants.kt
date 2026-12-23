@@ -1,6 +1,6 @@
 package io.mosip.vercred.vcverifier.constants
 
-object MdocStatusConstants {
+object MsoMdocStatusConstants {
     const val STATUS_REFERENCE_MALFORMED = "STATUS_REFERENCE_MALFORMED"
     const val STATUS_LIST_FETCH_FAILED = "STATUS_LIST_FETCH_FAILED"
     const val STATUS_LIST_INVALID_SIGNATURE = "STATUS_LIST_INVALID_SIGNATURE"

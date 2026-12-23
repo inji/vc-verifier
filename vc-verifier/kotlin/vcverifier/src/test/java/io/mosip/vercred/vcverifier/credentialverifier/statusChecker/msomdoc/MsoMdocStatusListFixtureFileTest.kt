@@ -1,16 +1,16 @@
-package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc
+package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc
 
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mosip.vercred.vcverifier.CredentialsVerifier
 import io.mosip.vercred.vcverifier.constants.CredentialFormat.MSO_MDOC
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_SUSPENSION
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_REVOCATION
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_SUSPENSION
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.CredentialVerificationSummary
 import io.mosip.vercred.vcverifier.exception.StatusCheckErrorCode
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures.STATUS_URI
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures.STATUS_URI
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -22,7 +22,7 @@ import org.springframework.util.ResourceUtils
 import testutils.mockHttpBytesResponse
 import java.nio.file.Files
 
-class MdocStatusListFixtureFileTest {
+class MsoMdocStatusListFixtureFileTest {
 
     private val verifier = CredentialsVerifier()
     private val mdocWithStatus = readText("mso_mdoc/status/mdoc_with_status")
