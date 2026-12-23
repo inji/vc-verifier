@@ -8,13 +8,23 @@ import co.nstant.`in`.cbor.model.MajorType
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DIGEST_ALGORITHM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DIGEST_ID
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DIGEST_ALGORITHM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED_ITEM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED_ITEM_CONTENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_DIGEST_ID
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ALGORITHM
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ELEMENT_IDENTIFIER
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ELEMENT_VALUE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.RANDOM
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SUPPORTED_DIGEST_ALGORITHMS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.TAG_ENCODED_CBOR
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.X5C
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.Util
@@ -171,4 +181,31 @@ data class MsoMdocCredentialData(
         val namespaces: IssuerSignedNamespaces,
         val encodedNameSpaceItems: kotlin.collections.Map<String, List<ByteArray>>,
     )
+}
+
+/**
+ * Returns the MSO digestAlgorithm, or throws when it is missing or not SHA-256 / SHA-384 / SHA-512.
+ * Shared by validation and verification, since verify() is public and can run without validate().
+ */
+internal fun requireSupportedDigestAlgorithm(mso: Map): String {
+    val digestAlgorithm = (mso.getOrNull(DIGEST_ALGORITHM) as? UnicodeString)?.string
+    if (digestAlgorithm == null || digestAlgorithm !in SUPPORTED_DIGEST_ALGORITHMS) {
+        throw ValidationException(
+            ERROR_MESSAGE_INVALID_DIGEST_ALGORITHM,
+            ERROR_CODE_INVALID_DIGEST_ALGORITHM
+        )
+    }
+    return digestAlgorithm
+}
+
+operator fun DataItem.get(name: String): DataItem {
+    check(this.majorType == MajorType.MAP)
+    this as Map
+    return this.get(UnicodeString(name))
+}
+
+operator fun DataItem.get(index: Int): DataItem {
+    check(this.majorType == MajorType.ARRAY)
+    this as Array
+    return this.dataItems[index]
 }

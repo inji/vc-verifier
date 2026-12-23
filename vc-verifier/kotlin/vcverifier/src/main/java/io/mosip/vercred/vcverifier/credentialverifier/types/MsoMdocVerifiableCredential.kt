@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
+package io.mosip.vercred.vcverifier.credentialverifier.types
 
 import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.model.Array
@@ -11,16 +11,27 @@ import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_GENERIC
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
-import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc.MdocStatusResults
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DIGEST_ALGORITHM
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DIGEST_ALGORITHM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_NAME_SPACES_ENCODING
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MSO_NOT_TAGGED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_AUTH
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.TAG_ENCODED_CBOR
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
 import io.mosip.vercred.vcverifier.credentialverifier.VerifiableCredential
-import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc.MdocStatusListChecker
-import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc.MsoStatusListParseResult
+import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc.MsoMdocStatusListChecker
+import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc.MsoMdocStatusResults
+import io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc.MsoStatusListParseResult
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.IssuerAuth
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocCredentialData
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocNameSpacesRawBytes
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.extractDocumentSignerCertificate
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.extractMso
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.get
 import io.mosip.vercred.vcverifier.credentialverifier.validator.MsoMdocValidator
 import io.mosip.vercred.vcverifier.credentialverifier.verifier.MsoMdocVerifier
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
@@ -30,69 +41,14 @@ import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
-import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
-import org.bouncycastle.asn1.x509.Extension
 import java.io.ByteArrayInputStream
-import java.math.BigInteger
 import java.util.logging.Logger
-
-internal const val DOCUMENTS = "documents"
-internal const val X5C = 33L
-internal const val COSE_ALG_HEADER_LABEL = 1L
-/** COSE algorithm identifier for ES256 (RFC 9053). */
-internal const val COSE_ALG_ES256 = -7L
-/**
- * ES256 only: the COSE signature is checked by identity-credential's coseSign1CheckSignature,
- * which supports ES256 only. ES384 / ES512 / EdDSA are not supported yet.
- */
-internal val SUPPORTED_COSE_ALGS = setOf(BigInteger.valueOf(COSE_ALG_ES256))
-internal const val DOC_TYPE = "docType"
-internal const val VERSION = "version"
-internal const val DIGEST_ALGORITHM = "digestAlgorithm"
-internal const val DIGEST_ID = "digestID"
-internal const val RANDOM = "random"
-internal const val ELEMENT_IDENTIFIER = "elementIdentifier"
-internal const val ELEMENT_VALUE = "elementValue"
-internal const val VALUE_DIGESTS = "valueDigests"
-internal const val NAME_SPACES = "nameSpaces"
-internal val KEY_USAGE_OID: String = Extension.keyUsage.id
-internal val EXTENDED_KEY_USAGE_OID: String = Extension.extendedKeyUsage.id
-/** Index of the digitalSignature bit in [java.security.cert.X509Certificate.getKeyUsage]. */
-internal const val KEY_USAGE_DIGITAL_SIGNATURE = 0
-internal const val VALIDITY_INFO = "validityInfo"
-internal const val SIGNED = "signed"
-internal const val EXPECTED_UPDATE = "expectedUpdate"
-/** ISO 18013-5: digestID values must be less than 2^31. */
-internal val DIGEST_ID_MAX_EXCLUSIVE: BigInteger = BigInteger.valueOf(1L shl 31)
-internal const val MIN_DIGEST_SALT_BYTES = 16
-/** MSO version: major 1, any minor (e.g. "1.0", "1.1"). */
-internal val MSO_VERSION_PATTERN = Regex("""^1\.\d+$""")
-internal val SUPPORTED_DIGEST_ALGORITHMS = setOf("SHA-256", "SHA-384", "SHA-512")
-internal const val TAG_ENCODED_CBOR = 24L
-private const val ISSUER_SIGNED = "issuerSigned"
-private const val ISSUER_AUTH = "issuerAuth"
-
-/**
- * Returns the MSO digestAlgorithm, or throws when it is missing or not SHA-256 / SHA-384 / SHA-512.
- * Shared by validation and verification, since verify() is public and can run without validate().
- */
-internal fun requireSupportedDigestAlgorithm(mso: Map): String {
-    val digestAlgorithm = (mso.getOrNull(DIGEST_ALGORITHM) as? UnicodeString)?.string
-    if (digestAlgorithm == null || digestAlgorithm !in SUPPORTED_DIGEST_ALGORITHMS) {
-        throw ValidationException(
-            ERROR_MESSAGE_INVALID_DIGEST_ALGORITHM,
-            ERROR_CODE_INVALID_DIGEST_ALGORITHM
-        )
-    }
-    return digestAlgorithm
-}
 
 class MsoMdocVerifiableCredential(
     private val options: MsoMdocVerificationOptions = MsoMdocVerificationOptions(),
 ) : VerifiableCredential {
 
     private val logger = Logger.getLogger(MsoMdocVerifiableCredential::class.java.name)
-
 
     override fun validate(credential: String): ValidationStatus {
         try {
@@ -125,18 +81,18 @@ class MsoMdocVerifiableCredential(
     ): kotlin.collections.Map<String, CredentialStatusResult> {
         return try {
             val (_, credentialData, _) = parse(credential)
-            val checker = MdocStatusListChecker()
+            val checker = MsoMdocStatusListChecker()
             when (val parsed = checker.parseStatusPointer(credentialData.mso)) {
                 is MsoStatusListParseResult.Absent -> emptyMap()
-                is MsoStatusListParseResult.Malformed -> MdocStatusResults.filterByRequestedPurposes(
-                    MdocStatusResults.failure(parsed.errorCode, parsed.errorMessage),
+                is MsoStatusListParseResult.Malformed -> MsoMdocStatusResults.filterByRequestedPurposes(
+                    MsoMdocStatusResults.failure(parsed.errorCode, parsed.errorMessage),
                     statusPurposes
                 )
                 is MsoStatusListParseResult.Found -> {
                     if (!issuerAuthSignatureBindsCertificate(credentialData)) {
                         logger.warning("mDoc issuerAuth is not verified; skipping status fetch")
-                        return MdocStatusResults.filterByRequestedPurposes(
-                            MdocStatusResults.failure(
+                        return MsoMdocStatusResults.filterByRequestedPurposes(
+                            MsoMdocStatusResults.failure(
                                 STATUS_LIST_UNTRUSTED_ISSUER,
                                 "mDoc issuerAuth signature is not verified; cannot authorize status signer"
                             ),
@@ -152,8 +108,8 @@ class MsoMdocVerifiableCredential(
             }
         } catch (exception: Exception) {
             logger.warning("mDoc status check failed")
-            MdocStatusResults.filterByRequestedPurposes(
-                MdocStatusResults.failure(
+            MsoMdocStatusResults.filterByRequestedPurposes(
+                MsoMdocStatusResults.failure(
                     StatusCheckErrorCode.STATUS_REFERENCE_MALFORMED.name,
                     "Failed to read MSO status pointer: ${exception.message}"
                 ),
@@ -280,7 +236,6 @@ class MsoMdocVerifiableCredential(
             return issuerAuth as Array
         }
 
-
         throw RuntimeException("Invalid IssuerAuth structure in mDoc")
     }
 
@@ -326,16 +281,4 @@ class MsoMdocVerifiableCredential(
             throw ValidationException("Invalid issuerAuth payload", ERROR_CODE_INVALID_MSO)
         }
     }
-}
-
-operator fun DataItem.get(name: String): DataItem {
-    check(this.majorType == MajorType.MAP)
-    this as Map
-    return this.get(UnicodeString(name))
-}
-
-operator fun DataItem.get(index: Int): DataItem {
-    check(this.majorType == MajorType.ARRAY)
-    this as Array
-    return this.dataItems[index]
 }

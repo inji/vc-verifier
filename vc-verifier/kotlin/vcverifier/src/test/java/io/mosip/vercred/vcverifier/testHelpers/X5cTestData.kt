@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.testutils
+package io.mosip.vercred.vcverifier.testHelpers
 
 import com.nimbusds.jose.JOSEObjectType
 import com.nimbusds.jose.JWSAlgorithm

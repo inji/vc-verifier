@@ -8,8 +8,8 @@ import io.mosip.vercred.vcverifier.keyResolver.types.did.DidPublicKeyResolver
 import io.mosip.vercred.vcverifier.exception.PublicKeyNotFoundException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.testutils.X5cTestData
-import io.mosip.vercred.vcverifier.testutils.X5cTestData.ONE_YEAR
+import io.mosip.vercred.vcverifier.testHelpers.X5cTestData
+import io.mosip.vercred.vcverifier.testHelpers.X5cTestData.ONE_YEAR
 import io.mosip.vercred.vcverifier.utils.Util
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals

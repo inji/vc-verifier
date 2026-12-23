@@ -1,14 +1,14 @@
-package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc
+package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc
 
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.IETF_BITS_1
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_SUSPENSION
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.IETF_BITS_1
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_REVOCATION
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_SUSPENSION
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.MdocCredentialStatus
 import io.mosip.vercred.vcverifier.exception.StatusCheckErrorCode
 import io.mosip.vercred.vcverifier.exception.StatusCheckException
 
-internal object MdocStatusResults {
+internal object MsoMdocStatusResults {
 
     fun statusResult(status: MdocCredentialStatus, bits: Int): Map<String, CredentialStatusResult> {
         return when (status) {

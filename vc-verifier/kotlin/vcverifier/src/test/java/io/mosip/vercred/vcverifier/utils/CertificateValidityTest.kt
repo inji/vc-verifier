@@ -3,8 +3,8 @@ package io.mosip.vercred.vcverifier.utils
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_X5C_CERT_VALIDITY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_X5C_CERT_VALIDITY
 import io.mosip.vercred.vcverifier.exception.ValidationException
-import io.mosip.vercred.vcverifier.testutils.X5cTestData
-import io.mosip.vercred.vcverifier.testutils.X5cTestData.ONE_YEAR
+import io.mosip.vercred.vcverifier.testHelpers.X5cTestData
+import io.mosip.vercred.vcverifier.testHelpers.X5cTestData.ONE_YEAR
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

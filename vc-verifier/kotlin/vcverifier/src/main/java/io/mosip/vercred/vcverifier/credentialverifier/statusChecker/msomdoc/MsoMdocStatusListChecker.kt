@@ -1,20 +1,21 @@
-package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.mdoc
+package io.mosip.vercred.vcverifier.credentialverifier.statusChecker.msomdoc
 
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.MSO_STATUS_IDX_KEY
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.MSO_STATUS_KEY
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.MSO_STATUS_LIST_KEY
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.MSO_STATUS_URI_KEY
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_FETCH_FAILED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_MALFORMED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_TYP
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_REFERENCE_MALFORMED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.MSO_STATUS_IDX_KEY
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.MSO_STATUS_KEY
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.MSO_STATUS_LIST_KEY
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.MSO_STATUS_URI_KEY
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_FETCH_FAILED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_MALFORMED
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_TYP
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_LIST_UNTRUSTED_ISSUER
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_REFERENCE_MALFORMED
 import io.mosip.vercred.vcverifier.data.CredentialStatusResult
 import io.mosip.vercred.vcverifier.data.MdocCredentialStatus
 import io.mosip.vercred.vcverifier.data.MsoStatusPointer
+import io.mosip.vercred.vcverifier.exception.MsoMdocStatusCheckException
 import io.mosip.vercred.vcverifier.networkManager.HttpMethod.GET
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
@@ -25,11 +26,11 @@ import java.util.logging.Logger
  * IETF Token Status List (ASL / CWT) checker for mDoc.
  * Fetches the status list CWT from `status.status_list.uri`, same as LDP HTTP GET.
  */
-class MdocStatusListChecker(
-    private val cwtValidator: MdocStatusListCwtValidator = MdocStatusListCwtValidator(),
-    private val bitReader: MdocStatusBitReader = MdocStatusBitReader()
+class MsoMdocStatusListChecker(
+    private val cwtValidator: MsoMdocStatusListCwtValidator = MsoMdocStatusListCwtValidator(),
+    private val bitReader: MsoMdocStatusBitReader = MsoMdocStatusBitReader()
 ) {
-    private val logger = Logger.getLogger(MdocStatusListChecker::class.java.name)
+    private val logger = Logger.getLogger(MsoMdocStatusListChecker::class.java.name)
 
     fun getStatuses(
         mso: Map,
@@ -37,7 +38,7 @@ class MdocStatusListChecker(
         issuerCertificate: X509Certificate? = null
     ): kotlin.collections.Map<String, CredentialStatusResult> {
         val results = readStatuses(mso, issuerCertificate)
-        val filteredStatus = MdocStatusResults.filterByRequestedPurposes(results, statusPurposes)
+        val filteredStatus = MsoMdocStatusResults.filterByRequestedPurposes(results, statusPurposes)
         if (filteredStatus.isEmpty() && results.isNotEmpty() && !statusPurposes.isNullOrEmpty()) {
             logger.warning("No matching mDoc status for purposes: $statusPurposes")
         }
@@ -56,12 +57,12 @@ class MdocStatusListChecker(
             }
             is MsoStatusListParseResult.Malformed -> {
                 logger.warning("MSO status list is malformed")
-                return MdocStatusResults.failure(parsed.errorCode, parsed.errorMessage)
+                return MsoMdocStatusResults.failure(parsed.errorCode, parsed.errorMessage)
             }
             is MsoStatusListParseResult.Found -> parsed.pointer
         }
         val dsCertificate = issuerCertificate
-            ?: return MdocStatusResults.failure(
+            ?: return MsoMdocStatusResults.failure(
                 STATUS_LIST_UNTRUSTED_ISSUER,
                 "mDoc issuerAuth x5chain is missing; cannot authorize status signer"
             )
@@ -73,7 +74,7 @@ class MdocStatusListChecker(
             )
         } catch (exception: Exception) {
             logger.warning("Status list fetch failed")
-            return MdocStatusResults.failure(
+            return MsoMdocStatusResults.failure(
                 STATUS_LIST_FETCH_FAILED,
                 "Failed to retrieve status list"
             )
@@ -87,13 +88,13 @@ class MdocStatusListChecker(
                 MdocCredentialStatus.SUSPENDED -> logger.warning("mDoc credential is suspended")
                 MdocCredentialStatus.VALID -> Unit
             }
-            MdocStatusResults.statusResult(status, validated.bits)
-        } catch (exception: MdocStatusCheckException) {
+            MsoMdocStatusResults.statusResult(status, validated.bits)
+        } catch (exception: MsoMdocStatusCheckException) {
             logger.warning("Status list check failed")
-            MdocStatusResults.failure(exception.errorCode, exception.message)
+            MsoMdocStatusResults.failure(exception.errorCode, exception.message)
         } catch (overflow: StackOverflowError) {
             logger.warning("Status list check failed")
-            MdocStatusResults.failure(
+            MsoMdocStatusResults.failure(
                 STATUS_LIST_MALFORMED,
                 "Status list CWT is not valid CBOR: nested structure too deep"
             )

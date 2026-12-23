@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
+package io.mosip.vercred.vcverifier.credentialverifier.types
 
 import co.nstant.`in`.cbor.CborEncoder
 import co.nstant.`in`.cbor.model.Array
@@ -15,8 +15,13 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MSO_NOT_TAGGED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_VC_EXPIRED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.X5C
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.IssuerAuth
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.get
 import io.mosip.vercred.vcverifier.exception.ValidationException
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures
 import io.mosip.vercred.vcverifier.utils.DateUtils
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -248,11 +253,11 @@ class MsoMdocVerifiableCredentialTest {
 
         @Test
         fun `parse captures document signer certificate from unprotected x5chain`() {
-            val issuer = MdocStatusListFixtures.keyMaterial.certificate
+            val issuer = MsoMdocStatusListFixtures.keyMaterial.certificate
             val issuerAuth = issuerAuthWithCertificates(
                 buildMso(),
                 unprotected = issuer,
-                protectedCertificate = MdocStatusListFixtures.generateKeyMaterial().certificate
+                protectedCertificate = MsoMdocStatusListFixtures.generateKeyMaterial().certificate
             )
 
             val (_, credentialData, _) = credentialParser.parse(buildLatestCredential(issuerAuth))
@@ -265,7 +270,7 @@ class MsoMdocVerifiableCredentialTest {
             val issuerAuth = issuerAuthWithCertificates(
                 buildMso(),
                 unprotected = null,
-                protectedCertificate = MdocStatusListFixtures.generateKeyMaterial().certificate
+                protectedCertificate = MsoMdocStatusListFixtures.generateKeyMaterial().certificate
             )
 
             val (_, credentialData, _) = credentialParser.parse(buildLatestCredential(issuerAuth))
