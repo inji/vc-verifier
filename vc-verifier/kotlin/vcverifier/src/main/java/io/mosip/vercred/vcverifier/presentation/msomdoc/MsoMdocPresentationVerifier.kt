@@ -21,13 +21,13 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_AUTH
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MDOC_VERSION_PATTERN
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_AUTH
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MDOC_VERSION_PATTERN
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VERSION
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatusV2
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResultV2
 import io.mosip.vercred.vcverifier.data.VCResultV2
@@ -61,7 +61,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
     private val logger = Logger.getLogger(MsoMdocPresentationVerifier::class.java.name)
     private val parser = DeviceResponseParser()
     private val credentialsVerifier = CredentialsVerifier()
-    private val holderProof = MdocHolderProof()
+    private val holderProof = MsoMdocHolderProof()
 
     /** The issuer proof, and the verified MSO when it passed. */
     private class IssuerSignedResult(val result: VerificationResult, val mso: Map? = null)

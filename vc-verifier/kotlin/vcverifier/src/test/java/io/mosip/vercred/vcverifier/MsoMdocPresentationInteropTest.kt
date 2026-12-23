@@ -11,28 +11,28 @@ import com.android.identity.securearea.BouncyCastleSecureArea
 import com.android.identity.securearea.SecureArea
 import com.android.identity.storage.EphemeralStorageEngine
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DEVICE_SIGNATURE
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DocumentSpec
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.Session
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import testutils.MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE
-import testutils.MdlEdgeCaseTestDataGenerator.MDL_NAMESPACE
-import testutils.MdocDeviceResponseTestDataGenerator
-import testutils.MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
-import testutils.MdocDeviceResponseTestDataGenerator.DocumentSpec
-import testutils.MdocDeviceResponseTestDataGenerator.Session
 import java.security.KeyPair
 import java.util.Base64
 
 /**
  * Cross-checks against the DeviceResponse code of Google's identity-credential library (the predecessor
  * of Multipaz), so the wallet side does not depend only on this project's reading of ISO 18013-5.
- * The SessionTranscript is still built by the test generator; MdocSessionTranscriptTest checks the
+ * The SessionTranscript is still built by the test generator; MsoMdocSessionTranscriptTest checks the
  * format against the OpenID4VP 1.0 example.
  */
 internal class MsoMdocPresentationInteropTest {
 
-    private val generator = MdocDeviceResponseTestDataGenerator
+    private val generator = MsoMdocDeviceResponseTestDataGenerator
     private val sessionTranscript = generator.encode(generator.sessionTranscript(DEFAULT_SESSION))
 
     @Test

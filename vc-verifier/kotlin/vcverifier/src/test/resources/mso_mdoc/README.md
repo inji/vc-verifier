@@ -42,7 +42,7 @@ That set could not be used as-is: its `issue_date` is a day after `validFrom`, a
 Each failing sample is a valid `DeviceResponse` with **one** change, so it fails only the validation it is
 named after. The dates and DS certificate are the ones above, except in `expired`.
 
-Each file is one base64url `DeviceResponse`. Verify with `MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION`:
+Each file is one base64url `DeviceResponse`. Verify with `MsoMdocDeviceResponseTestDataGenerator.DEFAULT_SESSION`:
 
 - `clientId`: `x509_san_dns:verifier.example.com`
 - `nonce`: `n-0S6_WzA2Mj`

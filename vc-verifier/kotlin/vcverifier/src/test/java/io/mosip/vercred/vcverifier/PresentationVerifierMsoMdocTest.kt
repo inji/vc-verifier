@@ -30,12 +30,19 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUER_SIGNED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
-import io.mosip.vercred.vcverifier.constants.MdocStatusConstants.STATUS_PURPOSE_REVOCATION
-import io.mosip.vercred.vcverifier.presentation.msomdoc.MdocHolderProof
+import io.mosip.vercred.vcverifier.constants.MsoMdocStatusConstants.STATUS_PURPOSE_REVOCATION
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResultV2
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
-import io.mosip.vercred.vcverifier.testHelpers.MdocStatusListFixtures
+import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocHolderProof
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DeviceAuthMode
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DocumentSpec
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.Session
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocStatusListFixtures
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -48,13 +55,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
-import testutils.MdlEdgeCaseTestDataGenerator
-import testutils.MdlEdgeCaseTestDataGenerator.MDL_NAMESPACE
-import testutils.MdocDeviceResponseTestDataGenerator
-import testutils.MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
-import testutils.MdocDeviceResponseTestDataGenerator.DeviceAuthMode
-import testutils.MdocDeviceResponseTestDataGenerator.DocumentSpec
-import testutils.MdocDeviceResponseTestDataGenerator.Session
 import testutils.mockHttpBytesResponse
 import com.nimbusds.jose.jwk.JWK
 import java.security.MessageDigest
@@ -66,7 +66,7 @@ import co.nstant.`in`.cbor.model.Map as CborMap
 
 internal class PresentationVerifierMsoMdocTest {
 
-    private val generator = MdocDeviceResponseTestDataGenerator
+    private val generator = MsoMdocDeviceResponseTestDataGenerator
     private val deviceKey = generator.newDeviceKeyPair()
 
     private fun verify(
@@ -645,16 +645,16 @@ internal class PresentationVerifierMsoMdocTest {
     @Test
     fun `unexpected exception in the holder proof fails only the holder proof`() {
         val response = generator.deviceResponse(listOf(document()))
-        mockkConstructor(MdocHolderProof::class)
+        mockkConstructor(MsoMdocHolderProof::class)
         try {
-            every { anyConstructed<MdocHolderProof>().toPublicKey(any()) } throws IllegalStateException("boom")
+            every { anyConstructed<MsoMdocHolderProof>().toPublicKey(any()) } throws IllegalStateException("boom")
 
             val result = verify(response)
 
             assertFailure(ERROR_CODE_VERIFICATION_FAILED, result.proofVerificationResult)
             assertSuccess(result.vcResults.single().verificationResult)
         } finally {
-            unmockkConstructor(MdocHolderProof::class)
+            unmockkConstructor(MsoMdocHolderProof::class)
         }
     }
 
@@ -738,9 +738,9 @@ internal class PresentationVerifierMsoMdocTest {
 
     private fun statusDocument(
         signedSession: Session = DEFAULT_SESSION,
-        docType: String = MdocStatusListFixtures.DOC_TYPE,
+        docType: String = MsoMdocStatusListFixtures.DOC_TYPE,
     ): DocumentSpec {
-        val credential = MdocStatusListFixtures.mdocWithStatus(
+        val credential = MsoMdocStatusListFixtures.mdocWithStatus(
             deviceKeyInfo = generator.deviceKeyInfo(deviceKey.public as ECPublicKey)
         )
         val issuerSigned = decodeMap(Base64.getUrlDecoder().decode(credential)).get(UnicodeString("issuerSigned"))
@@ -755,8 +755,8 @@ internal class PresentationVerifierMsoMdocTest {
     private fun <T> withStatusList(active: Boolean, block: () -> T): T {
         mockkObject(NetworkManagerClient.Companion)
         try {
-            val cwt = MdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(if (active) 0 else 1))
-            mockHttpBytesResponse(MdocStatusListFixtures.STATUS_URI, cwt)
+            val cwt = MsoMdocStatusListFixtures.statusListCwt(bits = 1, valuesAtIndex = intArrayOf(if (active) 0 else 1))
+            mockHttpBytesResponse(MsoMdocStatusListFixtures.STATUS_URI, cwt)
             return block()
         } finally {
             unmockkObject(NetworkManagerClient.Companion)
@@ -851,7 +851,7 @@ internal class PresentationVerifierMsoMdocTest {
 
         @JvmStatic
         fun invalidDeviceNameSpaces(): List<Arguments> {
-            fun encode(item: DataItem) = MdocDeviceResponseTestDataGenerator.encode(item)
+            fun encode(item: DataItem) = MsoMdocDeviceResponseTestDataGenerator.encode(item)
             val namespace = encode(UnicodeString(MDL_NAMESPACE))
             val element = encode(UnicodeString("age_over_18"))
             val oneElement = byteArrayOf(0xa1.toByte()) + element + encode(SimpleValue.TRUE)
@@ -873,7 +873,7 @@ internal class PresentationVerifierMsoMdocTest {
             Arguments.of("document is not a map", byteArrayOf(0)),
             Arguments.of(
                 "deviceSigned is not a map",
-                MdocDeviceResponseTestDataGenerator.encode(CborMap().apply {
+                MsoMdocDeviceResponseTestDataGenerator.encode(CborMap().apply {
                     put(UnicodeString("docType"), UnicodeString(MdlEdgeCaseTestDataGenerator.MDL_DOC_TYPE))
                     put(UnicodeString("issuerSigned"), CborMap())
                     put(UnicodeString("deviceSigned"), UnsignedInteger(0))
@@ -950,7 +950,7 @@ internal class PresentationVerifierMsoMdocTest {
         )
 
         private fun validDocumentParts(): DocumentParts {
-            val generator = MdocDeviceResponseTestDataGenerator
+            val generator = MsoMdocDeviceResponseTestDataGenerator
             val key = generator.newDeviceKeyPair()
             val issuerSigned = generator.issuerSigned(key)
             val response = Base64.getUrlDecoder().decode(generator.deviceResponse(listOf(DocumentSpec(issuerSigned, key))))
@@ -996,7 +996,7 @@ internal class PresentationVerifierMsoMdocTest {
         /** Encodes a map entry by entry from encoded values, so a key may repeat. */
         private fun mapWithEntries(vararg entries: Pair<String, ByteArray>): ByteArray =
             entries.fold(byteArrayOf((0xa0 + entries.size).toByte())) { bytes, (key, value) ->
-                bytes + MdocDeviceResponseTestDataGenerator.encode(UnicodeString(key)) + value
+                bytes + MsoMdocDeviceResponseTestDataGenerator.encode(UnicodeString(key)) + value
             }
 
         @JvmStatic
@@ -1008,7 +1008,7 @@ internal class PresentationVerifierMsoMdocTest {
                 // A CBOR array, not a map.
                 encoder.encodeToString(byteArrayOf(0x80.toByte())),
                 // {"version": "1.0"} with no status.
-                encoder.encodeToString(MdocDeviceResponseTestDataGenerator.encode(CborMap().apply {
+                encoder.encodeToString(MsoMdocDeviceResponseTestDataGenerator.encode(CborMap().apply {
                     put(UnicodeString("version"), UnicodeString("1.0"))
                 })),
             )

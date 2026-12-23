@@ -1,12 +1,12 @@
 package io.mosip.vercred.vcverifier
 
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
+import io.mosip.vercred.vcverifier.testHelpers.MsoMdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
-import testutils.MdocDeviceResponseTestDataGenerator.DEFAULT_SESSION
 import testutils.readClasspathFile
 
 /**

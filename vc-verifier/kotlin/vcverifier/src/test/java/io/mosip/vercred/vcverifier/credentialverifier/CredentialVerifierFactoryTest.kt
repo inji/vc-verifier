@@ -1,8 +1,8 @@
 import io.mosip.vercred.vcverifier.constants.CredentialFormat
 import io.mosip.vercred.vcverifier.credentialverifier.CredentialVerifierFactory
 import io.mosip.vercred.vcverifier.credentialverifier.types.LdpVerifiableCredential
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.SdJwtVerifiableCredential
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 

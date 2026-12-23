@@ -29,21 +29,21 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALUE_DIGESTS_STRUCTURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_UNTIL
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ALGORITHM
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ID_MAX_EXCLUSIVE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MDOC_VERSION_PATTERN
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ALGORITHM
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID_MAX_EXCLUSIVE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.EXPECTED_UPDATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MDOC_VERSION_PATTERN
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VERSION
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.requireSupportedDigestAlgorithm
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.EXPECTED_UPDATE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.exception.UnknownException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
@@ -72,7 +72,7 @@ class MsoMdocValidator(
             val isExpired = validateValidityInfo(mso)
             // docType-specific checks (e.g. mDL) run before the soft-expiry result, so an expired
             // credential still gets them.
-            MdocDocTypes.validatorFor(mso)?.validate(
+            MsoMdocDocTypes.validatorFor(mso)?.validate(
                 decodeIssuerSignedItems(credentialData.issuerSigned.namespaces),
                 mso,
                 options,

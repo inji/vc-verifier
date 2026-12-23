@@ -34,7 +34,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
 import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocPresentationVerifier
-import io.mosip.vercred.vcverifier.presentation.msomdoc.MdocSessionTranscript
+import io.mosip.vercred.vcverifier.presentation.msomdoc.MsoMdocSessionTranscript
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -704,7 +704,7 @@ class PresentationVerifier {
         mdocStrictProfile: Boolean = false,
     ): PresentationVerificationResultV2 {
         logger.info("Received mso_mdoc presentation for verification")
-        val sessionTranscript = MdocSessionTranscript.build(
+        val sessionTranscript = MsoMdocSessionTranscript.build(
             clientId = clientId,
             nonce = nonce,
             jwkThumbprint = jwkThumbprint,
@@ -733,7 +733,7 @@ class PresentationVerifier {
         mdocStrictProfile: Boolean = false,
     ): PresentationResultWithCredentialStatusV2 {
         logger.info("Received mso_mdoc presentation for verification and status check")
-        val sessionTranscript = MdocSessionTranscript.build(
+        val sessionTranscript = MsoMdocSessionTranscript.build(
             clientId = clientId,
             nonce = nonce,
             jwkThumbprint = jwkThumbprint,

@@ -1,5 +1,7 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
 import io.mosip.vercred.vcverifier.utils.CborByteScanner
 
 /**

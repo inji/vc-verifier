@@ -34,21 +34,21 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_ALG
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_SIGNED_MSO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.COSE_ALG_HEADER_LABEL
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ID_MAX_EXCLUSIVE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MIN_DIGEST_SALT_BYTES
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.COSE_ALG_HEADER_LABEL
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID_MAX_EXCLUSIVE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MIN_DIGEST_SALT_BYTES
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SUPPORTED_COSE_ALGS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SUPPORTED_COSE_ALGS
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.get
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.requireSupportedDigestAlgorithm
 import io.mosip.vercred.vcverifier.exception.LikelyTamperedException
@@ -111,7 +111,7 @@ internal class MsoMdocVerifier(
             )
             verifyDocType(decodedCredential, mobileSecurityObject, isLatest)
             // docType-specific checks (e.g. mDL), after the signature and digests.
-            MdocDocTypes.verifierFor(mobileSecurityObject)
+            MsoMdocDocTypes.verifierFor(mobileSecurityObject)
                 ?.verify(decodedItems, mobileSecurityObject, dsCertificate, options)
             return true
         } catch (exception: Exception) {

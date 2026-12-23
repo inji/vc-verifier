@@ -6,10 +6,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_DEVICE_RESPONSE_REPEATED_KEY
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DEVICE_RESPONSE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DOCUMENT
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOCUMENTS
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.ISSUER_SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.NAME_SPACES
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
