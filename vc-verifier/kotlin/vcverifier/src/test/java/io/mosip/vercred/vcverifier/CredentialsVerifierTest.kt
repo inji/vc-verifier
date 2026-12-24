@@ -21,6 +21,7 @@ import io.mosip.vercred.vcverifier.credentialverifier.types.SdJwtVerifiableCrede
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_LIKELY_TAMPERED
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MDL_ELEMENT
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_PHOTO_ID_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_MISSING
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_MISSING_KB_JWT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_VC_EXPIRED
@@ -346,30 +347,27 @@ class CredentialsVerifierTest {
 
     @Test
     @Timeout(value = 20, unit = TimeUnit.SECONDS)
-    fun `should skip mDL element type checks when mdocStrictProfile is false`() {
-        // Text portrait, as Certify issues it.
+    fun `should reject a wrongly typed mDL element whatever mdocStrictProfile is`() {
+        // Text portrait, as Certify used to issue it. Element types are no longer relaxed.
         val credential = MdlEdgeCaseTestDataGenerator.create(
             records = MdlEdgeCaseTestDataGenerator.recordsWith("portrait", UnicodeString("base64-portrait"))
         )
 
-        assertEquals(
-            ERROR_CODE_INVALID_MDL_ELEMENT,
-            CredentialsVerifier().verify(credential, MSO_MDOC, mdocStrictProfile = true).verificationErrorCode
-        )
-        val relaxed = CredentialsVerifier().verify(credential, MSO_MDOC, mdocStrictProfile = false)
-        assertTrue(relaxed.verificationStatus)
-        assertEquals("", relaxed.verificationErrorCode)
-        // Relaxed is the default.
+        listOf(true, false).forEach { strict ->
+            val result = CredentialsVerifier().verify(credential, MSO_MDOC, mdocStrictProfile = strict)
+            assertFalse(result.verificationStatus, "strict=$strict")
+            assertEquals(ERROR_CODE_INVALID_MDL_ELEMENT, result.verificationErrorCode, "strict=$strict")
+        }
+        // The default is the same as strict = false.
         val byDefault = CredentialsVerifier().verify(credential, MSO_MDOC)
-        assertTrue(byDefault.verificationStatus)
-        assertEquals("", byDefault.verificationErrorCode)
+        assertFalse(byDefault.verificationStatus)
+        assertEquals(ERROR_CODE_INVALID_MDL_ELEMENT, byDefault.verificationErrorCode)
     }
 
     @Test
     @Timeout(value = 20, unit = TimeUnit.SECONDS)
-    fun `should still enforce mDL mandatory elements and Latin-1 text when mdocStrictProfile is false`() {
-        // The flag relaxes only the DS KeyUsage/EKU check, the element type checks and the
-        // control-character part of the Latin-1 check.
+    fun `should enforce mDL element types, mandatory elements and Latin-1 text when mdocStrictProfile is false`() {
+        // The flag skips only the DS KeyUsage/EKU check (and, for a Photo ID, the issuing_country match).
         val missingPortrait = MdlEdgeCaseTestDataGenerator.create(
             records = MdlEdgeCaseTestDataGenerator.recordsWithout("portrait")
         )
@@ -494,6 +492,36 @@ class CredentialsVerifierTest {
             )
             assertTrue(expired.verificationStatus, "photoid-expired, strict=$strict")
             assertEquals(ERROR_CODE_VC_EXPIRED, expired.verificationErrorCode, "photoid-expired, strict=$strict")
+        }
+    }
+
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `should verify the JPEG 2000 Photo ID sample in both strict modes`() {
+        listOf(true, false).forEach { strict ->
+            val result = CredentialsVerifier().verify(
+                readClasspathFile("mso_mdoc/photoid-jpeg2000.b64url").trim(), MSO_MDOC, mdocStrictProfile = strict
+            )
+            assertTrue(result.verificationStatus, "strict=$strict")
+            assertEquals("", result.verificationErrorCode, "strict=$strict")
+        }
+    }
+
+    @Test
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `should reject invalid Photo ID samples in both strict modes`() {
+        mapOf(
+            "photoid-missing-element" to ERROR_CODE_INVALID_PHOTO_ID_ELEMENT,
+            "photoid-wrong-type" to ERROR_CODE_INVALID_PHOTO_ID_ELEMENT,
+            "photoid-tampered" to ERROR_CODE_LIKELY_TAMPERED,
+        ).forEach { (sample, errorCode) ->
+            listOf(true, false).forEach { strict ->
+                val result = CredentialsVerifier().verify(
+                    readClasspathFile("mso_mdoc/$sample.b64url").trim(), MSO_MDOC, mdocStrictProfile = strict
+                )
+                assertFalse(result.verificationStatus, "$sample, strict=$strict")
+                assertEquals(errorCode, result.verificationErrorCode, "$sample, strict=$strict")
+            }
         }
     }
 

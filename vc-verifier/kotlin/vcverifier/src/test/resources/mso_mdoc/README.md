@@ -1,8 +1,11 @@
 # mso_mdoc test data
 
-## Static Photo ID samples (passing cases)
+## Static Photo ID samples
 
-Each `photoid-*.b64url` file holds one base64url string (no padding). All data is fictional.
+Each `photoid-*.b64url` file holds one base64url string (no padding). All data is fictional. The
+DS certificate carries the Photo ID EKU `1.0.23220.4.1.2` (critical) and a critical KeyUsage
+`digitalSignature`. The portrait is a small real 48x64 image (`photoid-portrait.jpg`), so a viewer
+such as Inji Verify can display it.
 
 | File | What it is | Expected result |
 |---|---|---|
@@ -10,10 +13,18 @@ Each `photoid-*.b64url` file holds one base64url string (no padding). All data i
 | `photoid-shape-b.b64url` | Shape B `{docType, issuerSigned}`, same content | Passes |
 | `photoid-shape-c.b64url` | Shape C `{documents: [ … ]}`, same content | Passes |
 | `photoid-expired.b64url` | `signed` = `validFrom` 2024-11-16, `validUntil` 2026-11-15, `issue_date` 2024-11-16 | `true` + `ERR_VC_EXPIRED` |
+| `photoid-jpeg2000.b64url` | Same content, portrait is a JPEG 2000 (JP2 container) image | Passes |
+| `photoid-missing-element.b64url` | `age_over_18` missing from the namespace and the MSO | `ERR_INVALID_PHOTO_ID_ELEMENT` |
+| `photoid-wrong-type.b64url` | `portrait` is text instead of a byte string | `ERR_INVALID_PHOTO_ID_ELEMENT` |
+| `photoid-tampered.b64url` | `family_name` changed after signing (right type, so the digest check catches it) | `ERR_LIKELY_TAMPERED` |
+
+Portrait images, used by the tests and the generator: `photoid-portrait.jpg` (JPEG),
+`photoid-portrait.jp2` (JPEG 2000 JP2 container) and `photoid-portrait.j2k` (raw JPEG 2000
+codestream). JPEG 2000 may not render in every browser, because it depends on the viewer's decoder.
 
 ### Regenerate the Photo ID samples
 
-`PhotoIdFixtureGenerator` rewrites the four `photoid-*.b64url` files. It is skipped unless the
+`PhotoIdFixtureGenerator` rewrites the eight `photoid-*.b64url` files. It is skipped unless the
 `GENERATE_PHOTO_ID_FIXTURES` environment variable is `true`, so normal test runs never modify these
 tracked files. Run it from `vc-verifier/kotlin`:
 
@@ -22,8 +33,8 @@ $env:GENERATE_PHOTO_ID_FIXTURES = "true"
 ./gradlew :vcverifier:testDebugUnitTest --tests "*PhotoIdFixtureGenerator*"
 ```
 
-Afterwards, run `PhotoIdVerifierTest` (the `StaticResourceFixtures` tests) to check the regenerated
-files, and unset the variable (`Remove-Item Env:GENERATE_PHOTO_ID_FIXTURES`).
+Afterwards, run `PhotoIdVerifierTest` (the `StaticResourceFixtures` tests) and `CredentialsVerifierTest`
+to check the regenerated files, and unset the variable (`Remove-Item Env:GENERATE_PHOTO_ID_FIXTURES`).
 
 ## Static mDL samples (passing cases)
 
@@ -40,7 +51,7 @@ Each `mdl-*.b64url` file holds one base64url string (no padding). All data is fi
 Dates of the passing samples: `signed` = `validFrom` = 2026-11-16T00:00:00Z, `validUntil` =
 2031-11-17T00:00:00Z, `issue_date` = 2026-11-16 (the UTC date of `validFrom`). **Regenerate the set
 before 2031-11-17.** `birth_date`, `issue_date`, `expiry_date` and the `driving_privileges` dates are
-ISO full-dates, tagged `#6.1004(tstr)`.
+ISO full-dates, tagged `#6.1004(tstr)`. The Photo ID samples above use the same dates.
 
 All samples except `mdl-missing-ds-eku` are signed with the test key `test_ds_key_pkcs8.pem`. The DS
 certificate is in `mdl-sample-ds-cert.pem`:

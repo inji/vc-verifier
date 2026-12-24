@@ -135,6 +135,16 @@ object DateUtils {
         return MSO_DATE_TIME_PATTERN.matches(dateString) && parseDate(dateString) != null
     }
 
+    /**
+     * RFC 3339 date-time (CBOR tdate): a zone is required, either `Z` or a numeric offset, and
+     * fractional seconds are allowed, e.g. `2024-10-23T07:01:17.5+05:30`.
+     *
+     * The regex blocks a date-time with no zone, which [parseDate] would otherwise accept as UTC.
+     */
+    fun isRfc3339DateTime(dateString: String): Boolean {
+        return RFC_3339_DATE_TIME_PATTERN.matches(dateString) && parseDate(dateString) != null
+    }
+
     fun isIsoFullDate(dateString: String): Boolean {
         return FULL_DATE_PATTERN.matches(dateString)
     }
@@ -161,6 +171,8 @@ object DateUtils {
     }
 
     private val MSO_DATE_TIME_PATTERN = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$""")
+    private val RFC_3339_DATE_TIME_PATTERN =
+        Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$""")
     private val FULL_DATE_PATTERN = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
 }

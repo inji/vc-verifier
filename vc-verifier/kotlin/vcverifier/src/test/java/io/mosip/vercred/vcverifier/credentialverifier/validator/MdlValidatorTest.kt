@@ -4,7 +4,9 @@ import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_NAMESPACE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import co.nstant.`in`.cbor.model.Array as CborArray
 import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
@@ -17,14 +19,15 @@ import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MDL_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DRIVING_PRIVILEGES
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_MDL_AGE
+import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_MDL_MANDATORY_ELEMENT
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -39,28 +42,24 @@ class MdlValidatorTest {
     @ParameterizedTest(name = "{0} = {1}")
     @MethodSource("wrongTypes")
     fun `should reject an mDL element of the wrong type`(identifier: String, value: DataItem) {
-        assertInvalid { validateStrict(identifier to value) }
+        assertInvalid { validate(identifier to value) }
     }
 
     @ParameterizedTest(name = "{0} = {1}")
     @MethodSource("correctTypes")
     fun `should accept an mDL element of the right type`(identifier: String, value: DataItem) {
-        assertDoesNotThrow { validateStrict(identifier to value) }
+        assertDoesNotThrow { validate(identifier to value) }
     }
 
     @Test
-    fun `should not check element types when checkElementTypes is false`() {
-        // issue_date is left out: a text issue_date that is not a date is still reported by the
-        // always-on issue_date check (see the issue_date tests).
-        val elements = wrongTypes().map { it.get()[0] as String to it.get()[1] as DataItem }
-            .filterNot { it.first == "issue_date" }
-            .distinctBy { it.first }
-        assertDoesNotThrow {
-            MdlValidator.validate(
-                items = itemsOf(*elements.toTypedArray()),
-                mso = CborMap(),
-                checkElementTypes = false,
-            )
+    fun `should reject a wrongly typed element whatever the strict profile`() {
+        // Certify used to issue portrait as text; element types are no longer relaxed.
+        val items = itemsOf("portrait" to UnicodeString("base64-portrait"))
+        listOf(true, false).forEach { strict ->
+            val exception = assertInvalid {
+                MdlValidator.validate(items, msoWithDigests(0, 1), MsoMdocVerificationOptions(strictMdlProfile = strict))
+            }
+            assertTrue(exception.message!!.startsWith(ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE), "strict=$strict")
         }
     }
 
@@ -68,28 +67,37 @@ class MdlValidatorTest {
     fun `should ignore elements of other namespaces`() {
         val item = DecodedIssuerSignedItem("org.example", BigInteger.ZERO, "portrait", UnicodeString("text"))
         assertDoesNotThrow {
-            MdlValidator.validate(listOf(item), msoWithDigests(0), checkElementTypes = true)
+            MdlValidator.validate(listOf(item), msoWithDigests(0))
         }
     }
 
-    // ---- relaxed mode (mdocStrictProfile = false): only element types are skipped ----
+    @Test
+    fun `should ignore elements of the Photo ID namespace`() {
+        val items = listOf(
+            DecodedIssuerSignedItem(PHOTO_ID_NAMESPACE, BigInteger.ZERO, "portrait", UnicodeString("text")),
+            DecodedIssuerSignedItem(PHOTO_ID_NAMESPACE, BigInteger.ONE, "issue_date", UnicodeString("not a date")),
+        )
+        assertDoesNotThrow { MdlValidator.validate(items, msoWithDigests(0, 1, 2)) }
+    }
+
+    // ---- checks that used to be relaxed by the strict profile now always apply ----
 
     @Test
-    fun `should still check driving_privileges structure when element types are relaxed`() {
+    fun `should check driving_privileges structure`() {
         val camelCase = arrayOf(mapOf("vehicleCategoryCode" to UnicodeString("A")))
-        assertInvalid { validateRelaxed("driving_privileges" to camelCase) }
+        assertInvalid { validate("driving_privileges" to camelCase) }
     }
 
     @Test
-    fun `should still check Latin-1 text when element types are relaxed`() {
-        assertInvalid { validateRelaxed("family_name" to UnicodeString("日本")) }
-        assertInvalid { validateRelaxed("family_name" to UnicodeString("a".repeat(151))) }
+    fun `should check Latin-1 text`() {
+        assertInvalid { validate("family_name" to UnicodeString("日本")) }
+        assertInvalid { validate("family_name" to UnicodeString("a".repeat(151))) }
     }
 
     @Test
-    fun `should still check age consistency when element types are relaxed`() {
+    fun `should check age consistency`() {
         assertInvalid {
-            validateRelaxed(
+            validate(
                 "birth_date" to UnicodeString("2010-01-01"),
                 "age_over_18" to TRUE,
                 mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
@@ -98,17 +106,33 @@ class MdlValidatorTest {
     }
 
     @Test
-    fun `should skip, not report, wrong-typed values in the always-on checks when relaxed`() {
-        assertDoesNotThrow {
-            validateRelaxed(
-                "family_name" to ByteString(byteArrayOf(1)),
+    fun `should report a wrong-typed value as a type error instead of skipping it`() {
+        val wrongTyped = listOf(
+            "family_name" to ByteString(byteArrayOf(1)),
+            "birth_date" to UnicodeString("not-a-date"),
+            "age_over_18" to UnicodeString("true"),
+            "age_in_years" to UnicodeString("30"),
+            "portrait" to UnicodeString("base64-portrait"),
+        )
+        wrongTyped.forEach { element ->
+            val exception = assertInvalid {
+                validate(element, mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"))
+            }
+            assertTrue(exception.message!!.startsWith(ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE), element.first)
+        }
+    }
+
+    @Test
+    fun `should not compare a text age_over_18 with birth_date`() {
+        // A text "false" would otherwise be skipped by the age check and pass; it is a type error.
+        val exception = assertInvalid {
+            validate(
                 "birth_date" to UnicodeString("2010-01-01"),
-                "age_over_18" to UnicodeString("true"),
-                "age_in_years" to UnicodeString("30"),
-                "portrait" to UnicodeString("base64-portrait"),
-                mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
+                "age_over_18" to UnicodeString("false"),
+                mso = msoWithValidity(validFrom = "2030-01-01T00:00:00Z"),
             )
         }
+        assertTrue(exception.message!!.startsWith(ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE))
     }
 
     // ---- driving_privileges structure ----
@@ -116,7 +140,7 @@ class MdlValidatorTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidDrivingPrivileges")
     fun `should reject invalid driving_privileges`(@Suppress("UNUSED_PARAMETER") case: String, value: DataItem) {
-        val exception = assertInvalid { validateStrict("driving_privileges" to value) }
+        val exception = assertInvalid { validate("driving_privileges" to value) }
         assertEquals(ERROR_MESSAGE_INVALID_DRIVING_PRIVILEGES, exception.message)
     }
 
@@ -135,12 +159,12 @@ class MdlValidatorTest {
                 )
             },
         )
-        assertDoesNotThrow { validateStrict("driving_privileges" to arrayOf(entry)) }
+        assertDoesNotThrow { validate("driving_privileges" to arrayOf(entry)) }
     }
 
     @Test
     fun `should accept an empty driving_privileges array`() {
-        assertDoesNotThrow { validateStrict("driving_privileges" to CborArray()) }
+        assertDoesNotThrow { validate("driving_privileges" to CborArray()) }
     }
 
     // ---- Latin-1 text ----
@@ -148,57 +172,44 @@ class MdlValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = ["Müller", "José", "O'Brien-Smith", "ÿ"])
     fun `should accept printable Latin-1 text`(text: String) {
-        assertDoesNotThrow { validateStrict("family_name" to UnicodeString(text)) }
+        assertDoesNotThrow { validate("family_name" to UnicodeString(text)) }
     }
 
     @Test
     fun `should accept text of exactly 150 characters`() {
-        assertDoesNotThrow { validateStrict("family_name" to UnicodeString("a".repeat(150))) }
+        assertDoesNotThrow { validate("family_name" to UnicodeString("a".repeat(150))) }
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["日本", "Doe\n", "Do\u0000e", "Do\u007Fe", "Do\u0085e"])
     fun `should reject non-Latin-1 or control characters in family_name`(text: String) {
-        assertInvalid { validateStrict("family_name" to UnicodeString(text)) }
+        assertInvalid { validate("family_name" to UnicodeString(text)) }
     }
 
     @Test
     fun `should reject text of 151 characters`() {
-        assertInvalid { validateStrict("family_name" to UnicodeString("a".repeat(151))) }
+        assertInvalid { validate("family_name" to UnicodeString("a".repeat(151))) }
     }
 
     @Test
     fun `should apply the Latin-1 rule to other listed fields such as resident_address`() {
-        assertInvalid { validateStrict("resident_address" to UnicodeString("1 Main St\u0000")) }
-        assertInvalid { validateStrict("resident_address" to UnicodeString("x".repeat(151))) }
+        assertInvalid { validate("resident_address" to UnicodeString("1 Main St\u0000")) }
+        assertInvalid { validate("resident_address" to UnicodeString("x".repeat(151))) }
     }
 
     @Test
-    fun `should reject control characters in both modes`() {
-        val multiLineAddress = "resident_address" to UnicodeString("1 Main St\nSpringfield")
-        assertInvalid { validateRelaxed(multiLineAddress) }
-        assertInvalid { validateStrict(multiLineAddress) }
+    fun `should reject control characters`() {
+        assertInvalid { validate("resident_address" to UnicodeString("1 Main St\nSpringfield")) }
     }
 
     @Test
-    fun `should reject non-Latin-1 text and text over 150 characters in both modes`() {
-        listOf(
-            "family_name" to UnicodeString("日本"),
-            "family_name" to UnicodeString("a".repeat(151)),
-        ).forEach { element ->
-            assertInvalid { validateStrict(element) }
-            assertInvalid { validateRelaxed(element) }
-        }
-    }
-
-    @Test
-    fun `should accept full-dates tagged 1004 and untagged full-dates in strict mode`() {
+    fun `should accept full-dates tagged 1004 and untagged full-dates`() {
         listOf<(String) -> DataItem>(
             { UnicodeString(it).apply { setTag(1004) } },
             { UnicodeString(it) },
         ).forEach { fullDate ->
             assertDoesNotThrow {
-                validateStrict(
+                validate(
                     "birth_date" to fullDate("1990-01-01"),
                     "issue_date" to fullDate("2030-01-01"),
                     "expiry_date" to fullDate("2035-01-01"),
@@ -209,7 +220,7 @@ class MdlValidatorTest {
 
     @Test
     fun `should allow full UTF-8 in national character names`() {
-        assertDoesNotThrow { validateStrict("family_name_national_character" to UnicodeString("山田")) }
+        assertDoesNotThrow { validate("family_name_national_character" to UnicodeString("山田")) }
     }
 
     // ---- mandatory elements ----
@@ -220,7 +231,6 @@ class MdlValidatorTest {
             MdlValidator.validate(
                 items = itemsOf("family_name" to UnicodeString("Doe")),
                 mso = msoWithDigests(0),
-                checkElementTypes = false,
             )
         }
         // The missing identifiers are logged, not returned.
@@ -234,7 +244,6 @@ class MdlValidatorTest {
             MdlValidator.validate(
                 items = itemsOf("family_name" to UnicodeString("Doe")),
                 mso = msoWithDigests(0, 1),
-                checkElementTypes = false,
             )
         }
     }
@@ -245,7 +254,6 @@ class MdlValidatorTest {
             MdlValidator.validate(
                 items = emptyList(),
                 mso = msoWithDigests(0),
-                checkElementTypes = false,
             )
         }
     }
@@ -256,7 +264,6 @@ class MdlValidatorTest {
             MdlValidator.validate(
                 items = emptyList(),
                 mso = CborMap(),
-                checkElementTypes = false,
             )
         }
     }
@@ -280,7 +287,6 @@ class MdlValidatorTest {
             MdlValidator.validate(
                 items = itemsOf(*requiredElements.toTypedArray()),
                 mso = msoWithDigests(*requiredElements.indices.map { it.toLong() }.toLongArray()),
-                checkElementTypes = true,
             )
         }
     }
@@ -290,7 +296,7 @@ class MdlValidatorTest {
     @Test
     fun `should reject age_over inconsistent with birth_date`() {
         val exception = assertInvalid {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2010-01-01"),
                 "age_over_18" to TRUE,
                 mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
@@ -302,7 +308,7 @@ class MdlValidatorTest {
     @Test
     fun `should accept consistent age_over_18 true and age_over_65 false`() {
         assertDoesNotThrow {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2000-01-01"),
                 "age_over_18" to TRUE,
                 "age_over_65" to FALSE,
@@ -328,7 +334,7 @@ class MdlValidatorTest {
         // 2^32 + 24 would wrap to 24 with toInt().
         val huge = UnsignedInteger(BigInteger.ONE.shiftLeft(32).add(BigInteger.valueOf(24)))
         assertInvalid {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2000-01-01"),
                 "age_in_years" to huge,
                 mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
@@ -344,7 +350,7 @@ class MdlValidatorTest {
     ) {
         // Turns 18 on 2024-01-10: 17 at signed, 18 at validFrom.
         assertDoesNotThrow {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2006-01-10"),
                 identifier to value,
                 mso = msoWithValidity(signed = "2024-01-05T00:00:00Z", validFrom = "2024-01-15T00:00:00Z"),
@@ -355,7 +361,7 @@ class MdlValidatorTest {
     @Test
     fun `should still reject an age claim outside the window around a birthday`() {
         assertInvalid {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2006-01-10"),
                 "age_in_years" to UnsignedInteger(19),
                 mso = msoWithValidity(signed = "2024-01-05T00:00:00Z", validFrom = "2024-01-15T00:00:00Z"),
@@ -366,7 +372,7 @@ class MdlValidatorTest {
     @Test
     fun `should reject a birth_date after validFrom`() {
         assertInvalid {
-            validateStrict(
+            validate(
                 "birth_date" to UnicodeString("2025-01-01"),
                 mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
             )
@@ -376,7 +382,7 @@ class MdlValidatorTest {
     @Test
     fun `should not check age_over_NN without birth_date`() {
         assertDoesNotThrow {
-            validateStrict(
+            validate(
                 "age_over_18" to FALSE,
                 "age_over_99" to TRUE,
                 mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
@@ -406,7 +412,7 @@ class MdlValidatorTest {
     @Test
     fun `should skip the issue_date check when issue_date is not disclosed`() {
         assertDoesNotThrow {
-            validateRelaxed("family_name" to UnicodeString("Doe"), mso = msoWithValidity("2025-06-01T00:00:00Z"))
+            validate("family_name" to UnicodeString("Doe"), mso = msoWithValidity("2025-06-01T00:00:00Z"))
         }
     }
 
@@ -423,31 +429,24 @@ class MdlValidatorTest {
     @ParameterizedTest
     @ValueSource(strings = ["2024-13-45", "2024-02-30", "2025-06-01T25:00:00Z", "01/06/2025"])
     fun `should fail an issue_date that is not a valid full-date or tdate`(issueDate: String) {
-        // Relaxed mode, so the issue_date check reports it rather than the element type check.
-        val exception = assertIssueDateInvalid { validateIssueDate(issueDate, validFrom = "2025-06-01T00:00:00Z") }
-        assertEquals(ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT, exception.errorMessage)
+        // The element type check reports it before the issue_date check runs.
+        val exception = assertInvalid { validateIssueDate(issueDate, validFrom = "2025-06-01T00:00:00Z") }
+        assertTrue(exception.message!!.startsWith(ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE))
     }
 
     // ---- helpers ----
 
-    private fun validateAgeInYears(age: Long) = validateStrict(
+    private fun validateAgeInYears(age: Long) = validate(
         "birth_date" to UnicodeString("2000-01-01"),
         "age_in_years" to UnsignedInteger(age),
         mso = msoWithValidity(validFrom = "2024-01-01T00:00:00Z"),
     )
 
-    private fun validateStrict(vararg elements: Pair<String, DataItem>, mso: CborMap = DEFAULT_MSO) =
-        MdlValidator.validate(
-            items = itemsOf(*elements),
-            mso = mso,
-            checkElementTypes = true,
-        )
-
-    private fun validateRelaxed(vararg elements: Pair<String, DataItem>, mso: CborMap = DEFAULT_MSO) =
-        MdlValidator.validate(items = itemsOf(*elements), mso = mso, checkElementTypes = false)
+    private fun validate(vararg elements: Pair<String, DataItem>, mso: CborMap = DEFAULT_MSO) =
+        MdlValidator.validate(items = itemsOf(*elements), mso = mso)
 
     private fun validateIssueDate(issueDate: String, validFrom: String) =
-        validateRelaxed("issue_date" to UnicodeString(issueDate), mso = msoWithValidity(validFrom))
+        validate("issue_date" to UnicodeString(issueDate), mso = msoWithValidity(validFrom))
 
     private fun assertIssueDateInvalid(block: () -> Unit): ValidationException {
         val exception = assertThrows(ValidationException::class.java) { block() }
@@ -514,7 +513,7 @@ class MdlValidatorTest {
 
         @JvmStatic
         fun wrongTypes() = listOf(
-            args("portrait", UnicodeString("base64-portrait")), // Certify issues portrait as text
+            args("portrait", UnicodeString("base64-portrait")), // Certify used to issue portrait as text
             args("birth_date", UnicodeString("15/06/1990")),
             args("birth_date", UnicodeString("2024-02-30")),
             args("birth_date", UnicodeString("1990-06-15T00:00:00Z")),

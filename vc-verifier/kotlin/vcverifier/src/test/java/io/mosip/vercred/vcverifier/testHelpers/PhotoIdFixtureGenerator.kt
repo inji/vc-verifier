@@ -1,33 +1,13 @@
 package io.mosip.vercred.vcverifier.testHelpers
 
-import co.nstant.`in`.cbor.model.ByteString
 import co.nstant.`in`.cbor.model.DataItem
-import co.nstant.`in`.cbor.model.SimpleValue
-import co.nstant.`in`.cbor.model.SimpleValueType
 import co.nstant.`in`.cbor.model.UnicodeString
+import org.junit.jupiter.api.Test
 import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_DOCTYPE
 import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_NAMESPACE
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable
 import java.io.File
 import java.time.Instant
-import java.time.ZoneOffset
-
-internal fun photoIdMandatoryRecords(validFrom: Instant = Instant.now()): List<Pair<String, DataItem>> {
-    val issueDate = validFrom.atZone(ZoneOffset.UTC).toLocalDate()
-    val expiryDate = issueDate.plusYears(5)
-    return listOf(
-        "family_name" to UnicodeString("Doe"),
-        "given_name" to UnicodeString("Jane"),
-        "birth_date" to MdlEdgeCaseTestDataGenerator.fullDate("1990-01-01"),
-        "portrait" to ByteString(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())),
-        "issue_date" to MdlEdgeCaseTestDataGenerator.fullDate(issueDate.toString()),
-        "expiry_date" to MdlEdgeCaseTestDataGenerator.fullDate(expiryDate.toString()),
-        "issuing_authority" to UnicodeString("Test Authority"),
-        "issuing_country" to UnicodeString("IN"),
-        "age_over_18" to SimpleValue(SimpleValueType.TRUE),
-    )
-}
 
 /**
  * Regenerates the Photo ID fixtures under `src/test/resources/mso_mdoc/`.
@@ -43,13 +23,16 @@ class PhotoIdFixtureGenerator {
 
     @Test
     fun generateResourceFixtures() {
-        val cert = factory.generateCertificate(ekuCritical = true)
+        val cert = photoIdCertificate()
         val now = Instant.parse("2026-11-16T00:00:00Z")
         val validFrom = now
         val validUntil = Instant.parse("2031-11-17T00:00:00Z")
-        val records = photoIdMandatoryRecords(validFrom)
 
-        fun valid(shape: MdlEdgeCaseTestDataGenerator.Shape) = factory.create(
+        fun create(
+            records: List<Pair<String, DataItem>> = photoIdMandatoryRecords(validFrom),
+            shape: MdlEdgeCaseTestDataGenerator.Shape = MdlEdgeCaseTestDataGenerator.Shape.LATEST,
+            tamperedElement: Pair<String, DataItem>? = null,
+        ) = factory.create(
             shape = shape,
             now = now,
             validFrom = validFrom,
@@ -59,6 +42,7 @@ class PhotoIdFixtureGenerator {
             records = emptyList(),
             extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to records),
             certificate = cert,
+            tamperedElement = tamperedElement,
         )
 
         val expValidFrom = Instant.parse("2024-11-16T00:00:00Z")
@@ -76,12 +60,32 @@ class PhotoIdFixtureGenerator {
             certificate = cert,
         )
 
-        File("src/test/resources/mso_mdoc/photoid-valid.b64url")
-            .writeText(valid(MdlEdgeCaseTestDataGenerator.Shape.LATEST))
-        File("src/test/resources/mso_mdoc/photoid-shape-b.b64url")
-            .writeText(valid(MdlEdgeCaseTestDataGenerator.Shape.ISSUER_SIGNED))
-        File("src/test/resources/mso_mdoc/photoid-shape-c.b64url")
-            .writeText(valid(MdlEdgeCaseTestDataGenerator.Shape.DOCUMENTS))
-        File("src/test/resources/mso_mdoc/photoid-expired.b64url").writeText(expired)
+        write("photoid-valid", create())
+        write("photoid-shape-b", create(shape = MdlEdgeCaseTestDataGenerator.Shape.ISSUER_SIGNED))
+        write("photoid-shape-c", create(shape = MdlEdgeCaseTestDataGenerator.Shape.DOCUMENTS))
+        write("photoid-expired", expired)
+        write(
+            "photoid-jpeg2000",
+            create(records = photoIdMandatoryRecords(validFrom, PhotoIdPortraits.JPEG2000_CONTAINER)),
+        )
+        // age_over_18 is left out of both the nameSpaces and the MSO, so the namespace counts as fully disclosed.
+        write(
+            "photoid-missing-element",
+            create(records = photoIdMandatoryRecords(validFrom).filterNot { it.first == "age_over_18" }),
+        )
+        write(
+            "photoid-wrong-type",
+            create(
+                records = photoIdMandatoryRecords(validFrom).map { (id, value) ->
+                    if (id == "portrait") id to UnicodeString("base64-portrait") else id to value
+                },
+            ),
+        )
+        // The tampered value has the right type, so it is caught by the digest check, not the type check.
+        write("photoid-tampered", create(tamperedElement = "family_name" to UnicodeString("Smith")))
+    }
+
+    private fun write(name: String, credential: String) {
+        File("src/test/resources/mso_mdoc/$name.b64url").writeText(credential)
     }
 }

@@ -29,6 +29,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALUE_DIGESTS_STRUCTURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_UNTIL
+import io.mosip.vercred.vcverifier.constants.MdocConstants.DATE_TAG
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ALGORITHM
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID_MAX_EXCLUSIVE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
@@ -51,8 +52,6 @@ import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
 import io.mosip.vercred.vcverifier.utils.DateUtils.parseDate
 import java.util.logging.Logger
-
-private const val DATE_TAG = 0L
 
 class MsoMdocValidator(
     private val options: MsoMdocVerificationOptions = MsoMdocVerificationOptions(),

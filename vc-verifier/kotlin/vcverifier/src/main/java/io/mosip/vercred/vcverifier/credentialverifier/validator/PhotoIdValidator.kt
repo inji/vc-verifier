@@ -8,33 +8,30 @@ import co.nstant.`in`.cbor.model.SimpleValueType
 import co.nstant.`in`.cbor.model.Tag
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_PHOTO_ID_ELEMENT
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_VALID_FROM_MSO
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_PHOTO_ID_ELEMENT_TYPE
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_PHOTO_ID_MANDATORY_ELEMENT
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
-import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.constants.MdocConstants.DATE_TAG
+import io.mosip.vercred.vcverifier.constants.MdocConstants.FULL_DATE_TAG
+import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_NAMESPACE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
-import org.threeten.bp.Instant
-import org.threeten.bp.LocalDate
-import org.threeten.bp.ZoneOffset
 import java.math.BigInteger
 import java.util.logging.Logger
 
 /**
- * Photo ID checks for namespace [PHOTO_ID_NAMESPACE]. Mandatory elements are checked only when
- * the namespace is fully disclosed. Element value types are enforced by the strict profile;
- * mandatory elements and the issue_date/validFrom cross-check always run.
+ * Photo ID checks for namespace [PHOTO_ID_NAMESPACE], run during validation before the signature:
+ * mandatory elements (only when the namespace is fully disclosed), element value types, and
+ * issue_date vs validFrom. All of them always run; the strict profile affects only the DS
+ * certificate checks in [PhotoIdVerifier].
+ *
+ * Unlike MdlValidator, this deliberately skips the age_over_NN / age_in_years consistency checks
+ * against birth_date.
  */
 internal object PhotoIdValidator : MsoMdocDocTypeValidator {
 
@@ -47,24 +44,24 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
         "given_name",
         "birth_date",
         "portrait",
-        "issue_date",
+        ISSUE_DATE,
         "expiry_date",
         "issuing_authority",
-        "issuing_country",
+        ISSUING_COUNTRY,
         "age_over_18",
     )
     private val TEXT_ELEMENTS = setOf(
         "family_name",
         "given_name",
         "issuing_authority",
-        "issuing_country",
+        ISSUING_COUNTRY,
     )
     private val BIRTH_DATE_MAP_KEYS = setOf("birth_date", "approximate_mask")
 
-    fun validate(items: List<DecodedIssuerSignedItem>, mso: Map, checkElementTypes: Boolean) {
+    fun validate(items: List<DecodedIssuerSignedItem>, mso: Map) {
         val photoIdItems = items.filter { it.namespace == PHOTO_ID_NAMESPACE }
 
-        if (isPhotoIdNamespaceFullyDisclosed(photoIdItems, mso, emptyMeansFull = true)) {
+        if (MdocValidationHelper.isNamespaceFullyDisclosed(photoIdItems, mso, PHOTO_ID_NAMESPACE)) {
             val missing = MANDATORY_ELEMENTS - photoIdItems.map { it.elementIdentifier }.toSet()
             if (missing.isNotEmpty()) {
                 logger.severe("Missing mandatory Photo ID elements: ${missing.sorted().joinToString()}")
@@ -75,24 +72,22 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
             }
         }
 
-        if (checkElementTypes) {
-            photoIdItems.forEach { item -> validateElementType(item.elementIdentifier, item.elementValue) }
-        }
+        photoIdItems.forEach { item -> validateElementType(item.elementIdentifier, item.elementValue) }
 
-        validateIssueDate(mso, photoIdItems)
+        MdocValidationHelper.validateIssueDate(mso, photoIdItems)
     }
 
     override fun validate(
         items: List<DecodedIssuerSignedItem>,
         mso: Map,
         options: MsoMdocVerificationOptions,
-    ) = validate(items, mso, options.strictMdlProfile)
+    ) = validate(items, mso)
 
     private fun validateElementType(identifier: String, value: DataItem) {
         when {
             identifier in TEXT_ELEMENTS -> requireText(identifier, value)
             identifier == "birth_date" -> requireBirthDate(identifier, value)
-            identifier == "issue_date" || identifier == "expiry_date" ->
+            identifier == ISSUE_DATE || identifier == "expiry_date" ->
                 requireTaggedFullDate(identifier, value)
             identifier == "portrait_capture_date" -> requireTdate(identifier, value)
             identifier == "portrait" -> requirePortrait(identifier, value)
@@ -134,9 +129,10 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
         }
     }
 
+    /** portrait_capture_date: any RFC 3339 date-time (zone offset and fractional seconds allowed). */
     private fun requireTdate(identifier: String, value: DataItem) {
         val text = (value as? UnicodeString)?.string
-        if (text == null || !hasTag(value, TDATE_TAG) || !DateUtils.isIsoMsoDateTime(text)) {
+        if (text == null || !hasTag(value, DATE_TAG) || !DateUtils.isRfc3339DateTime(text)) {
             invalidType(identifier)
         }
     }
@@ -173,8 +169,7 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
         val sex = (value as? UnsignedInteger)?.value ?: invalidType("sex")
         if (sex != BigInteger.ZERO &&
             sex != BigInteger.ONE &&
-            sex != BigInteger.valueOf(2) &&
-            sex != BigInteger.valueOf(9)
+            sex != BigInteger.valueOf(2)
         ) {
             invalidType("sex")
         }
@@ -188,64 +183,9 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
         }
     }
 
-    private fun validateIssueDate(mso: Map, items: List<DecodedIssuerSignedItem>) {
-        val issueDateItem = items.firstOrNull { it.elementIdentifier == ISSUE_DATE }?.elementValue ?: return
-        val issueDateText = (issueDateItem as? UnicodeString)?.string ?: return
-        // A date-time is rejected by the strict type check, not here.
-        val issueDate = DateUtils.parseFullDateOrTdateOrNull(issueDateText)
-            ?: throw ValidationException(
-                ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT,
-                ERROR_CODE_INVALID_ISSUE_DATE,
-            )
-        val validFrom = (mso.getOrNull(VALIDITY_INFO) as? Map)?.getOrNull(VALID_FROM)
-        val validFromDate = utcDateOf(validFrom)
-            ?: throw ValidationException(
-                ERROR_MESSAGE_INVALID_VALID_FROM_MSO,
-                ERROR_CODE_INVALID_VALID_FROM_MSO,
-            )
-        if (issueDate.isAfter(validFromDate)) {
-            throw ValidationException(
-                ERROR_MESSAGE_INVALID_ISSUE_DATE,
-                ERROR_CODE_INVALID_ISSUE_DATE,
-            )
-        }
-    }
-
-    private fun utcDateOf(item: DataItem?): LocalDate? {
-        val text = (item as? UnicodeString)?.string ?: return null
-        val date = DateUtils.parseDate(text) ?: return null
-        return Instant.ofEpochMilli(date.time).atZone(ZoneOffset.UTC).toLocalDate()
-    }
-
     private fun invalidType(identifier: String): Nothing =
         throw ValidationException(
             "$ERROR_MESSAGE_INVALID_PHOTO_ID_ELEMENT_TYPE ($identifier)",
             ERROR_CODE_INVALID_PHOTO_ID_ELEMENT,
         )
-
-    private fun isPhotoIdNamespaceFullyDisclosed(
-        items: List<DecodedIssuerSignedItem>,
-        mso: Map,
-        emptyMeansFull: Boolean = false,
-    ): Boolean {
-        val msoDigestIds = collectMsoPhotoIdDigestIds(mso)
-        val receivedDigestIds = items
-            .filter { it.namespace == PHOTO_ID_NAMESPACE }
-            .map { it.digestId }
-            .toSet()
-        if (msoDigestIds.isEmpty()) {
-            return emptyMeansFull && receivedDigestIds.isEmpty()
-        }
-        return receivedDigestIds.containsAll(msoDigestIds)
-    }
-
-    private fun collectMsoPhotoIdDigestIds(mso: Map): Set<BigInteger> {
-        val byNamespace = mso.getOrNull(VALUE_DIGESTS) as? Map ?: return emptySet()
-        val photoIdDigests = byNamespace[UnicodeString(PHOTO_ID_NAMESPACE)] as? Map ?: return emptySet()
-        return photoIdDigests.keys.mapNotNull { key -> (key as? UnsignedInteger)?.value }.toSet()
-    }
-
-    private const val ISSUE_DATE = "issue_date"
-    private const val FULL_DATE_TAG = 1004L
-    private const val TDATE_TAG = 0L
 }

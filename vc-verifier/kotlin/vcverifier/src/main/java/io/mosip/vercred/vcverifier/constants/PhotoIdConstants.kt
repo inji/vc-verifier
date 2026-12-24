@@ -7,5 +7,9 @@ internal object PhotoIdConstants {
     /** ISO 23220 Photo ID namespace. */
     const val PHOTO_ID_NAMESPACE = "org.iso.23220.1"
 
-    const val PHOTO_ID_ISSUING_COUNTRY = "issuing_country"
+    /**
+     * Extended key usage of a generic mdoc Document Signer certificate (ISO/IEC TS 23220-4).
+     * TODO: confirm this value against the standard.
+     */
+    const val MDOC_DS_EKU = "1.0.23220.4.1.2"
 }

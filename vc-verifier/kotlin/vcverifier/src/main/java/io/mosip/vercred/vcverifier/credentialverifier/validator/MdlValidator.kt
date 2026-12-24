@@ -8,32 +8,26 @@ import co.nstant.`in`.cbor.model.SimpleValue
 import co.nstant.`in`.cbor.model.SimpleValueType
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_MDL_ELEMENT
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DRIVING_PRIVILEGES
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_MDL_AGE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_MDL_ELEMENT_TEXT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_MDL_ELEMENT_TYPE
-import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_MDL_MANDATORY_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
-import io.mosip.vercred.vcverifier.constants.MdlConstants.ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
+import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
-import org.threeten.bp.Instant
 import org.threeten.bp.LocalDate
 import org.threeten.bp.Period
-import org.threeten.bp.ZoneOffset
 import java.math.BigInteger
 import java.util.logging.Logger
 
@@ -43,9 +37,9 @@ import java.util.logging.Logger
  *
  * Runs only for docType org.iso.18013.5.1.mDL (chosen by MsoMdocDocTypes).
  *
- * The strict flag relaxes only the element type checks. driving_privileges structure, Latin-1 text,
- * mandatory elements, age consistency and issue_date always run; in relaxed mode a value of the
- * wrong type is skipped by them rather than reported, since reporting it is the type check's job.
+ * Every check here always runs, whatever the strict profile: element types, driving_privileges
+ * structure, Latin-1 text, mandatory elements, age consistency and issue_date. The strict profile
+ * affects only the DS certificate checks in MdlVerifier.
  */
 internal object MdlValidator : MsoMdocDocTypeValidator {
 
@@ -61,9 +55,9 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
         "family_name",
         "given_name",
         "birth_date",
-        "issue_date",
+        ISSUE_DATE,
         "expiry_date",
-        "issuing_country",
+        ISSUING_COUNTRY,
         "issuing_authority",
         "document_number",
         "portrait",
@@ -95,7 +89,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
 
     /** ISO 3166-1 alpha-2 codes. */
     private val COUNTRY_CODE_ELEMENTS = setOf(
-        "issuing_country",
+        ISSUING_COUNTRY,
         "nationality",
         "resident_country",
     )
@@ -103,7 +97,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
     private val FULL_DATE_ELEMENTS = setOf("birth_date")
 
     /** Table 5 allows tdate or full-date for these. */
-    private val FULL_DATE_OR_TDATE_ELEMENTS = setOf("issue_date", "expiry_date")
+    private val FULL_DATE_OR_TDATE_ELEMENTS = setOf(ISSUE_DATE, "expiry_date")
 
     /** Plus every identifier starting with [BIOMETRIC_TEMPLATE_PREFIX]. */
     private val BYTE_STRING_ELEMENTS = setOf("portrait", "signature_usual_mark")
@@ -121,23 +115,20 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
      *   [MDL_NAMESPACE] are checked.
      *
      * Mandatory presence is enforced only when every MSO digest for [MDL_NAMESPACE] was received
-     * (see [isMdlNamespaceFullyDisclosed]), so selective disclosure keeps working. The verifier cannot
-     * tell "hidden by the holder" from "never issued": an mDL from a non-conformant issuer that left a
-     * mandatory element out of the MSO entirely still passes whenever the holder hides at least one
-     * other element. This is not full coverage of the mandatory-element rule.
-     *
-     * @param checkElementTypes enables the element type checks (strict mDL profile); every other
-     *   check always runs.
+     * (see [MdocValidationHelper.isNamespaceFullyDisclosed]), so selective disclosure keeps working.
+     * The verifier cannot tell "hidden by the holder" from "never issued": an mDL from a
+     * non-conformant issuer that left a mandatory element out of the MSO entirely still passes
+     * whenever the holder hides at least one other element. This is not full coverage of the
+     * mandatory-element rule.
      */
     fun validate(
         items: List<DecodedIssuerSignedItem>,
         mso: Map,
-        checkElementTypes: Boolean,
     ) {
         val mdlItems = items.filter { it.namespace == MDL_NAMESPACE }
 
         // mandatory elements
-        if (isMdlNamespaceFullyDisclosed(mdlItems, mso, emptyMeansFull = true)) {
+        if (MdocValidationHelper.isNamespaceFullyDisclosed(mdlItems, mso, MDL_NAMESPACE)) {
             val missing = MANDATORY_ELEMENTS - mdlItems.map { it.elementIdentifier }.toSet()
             if (missing.isNotEmpty()) {
                 logger.severe("Missing mandatory mDL elements: ${missing.sorted().joinToString()}")
@@ -153,82 +144,23 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
             when {
                 // driving_privileges structure
                 identifier == "driving_privileges" -> validateDrivingPrivileges(value)
-                // Latin-1 text; a non-text value is a type error, reported only when types are checked.
-                identifier in LATIN1_TEXT_ELEMENTS ->
-                    if (checkElementTypes || value is UnicodeString) requireLatin1Text(identifier, value)
+                // Latin-1 text; also rejects a non-text value
+                identifier in LATIN1_TEXT_ELEMENTS -> requireLatin1Text(identifier, value)
                 // element types
-                checkElementTypes -> validateElementType(identifier, value)
+                else -> validateElementType(identifier, value)
             }
         }
 
         // age consistency
         validateAgeConsistency(records, mso)
-        validateIssueDate(mso, mdlItems)
+        MdocValidationHelper.validateIssueDate(mso, mdlItems)
     }
 
     override fun validate(
         items: List<DecodedIssuerSignedItem>,
         mso: Map,
         options: MsoMdocVerificationOptions,
-    ) = validate(items = items, mso = mso, checkElementTypes = options.strictMdlProfile)
-
-    /**
-     * issue_date must not be after the MSO validFrom (UTC date). ISO 18013-5 Table 5 allows
-     * issue_date as full-date or tdate; a tdate is compared by its UTC date. The CBOR tag
-     * (1004 / 0) is not checked here.
-     */
-    private fun validateIssueDate(mso: Map, items: List<DecodedIssuerSignedItem>) {
-        val issueDateItem = items.firstOrNull { it.elementIdentifier == ISSUE_DATE }?.elementValue ?: return
-        // A non-text value is a type error, reported by the element type check in strict mode.
-        val issueDate = (issueDateItem as? UnicodeString)?.string ?: return
-        // Also rejects impossible calendar dates (e.g. 2024-13-45).
-        val issueLocalDate = DateUtils.parseFullDateOrTdateOrNull(issueDate)
-            ?: throw ValidationException(
-                ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT,
-                ERROR_CODE_INVALID_ISSUE_DATE
-            )
-        val validFromUtcDate = utcDateOf((mso.getOrNull(VALIDITY_INFO) as? Map)?.getOrNull(VALID_FROM))
-            ?: throw ValidationException(
-                ERROR_MESSAGE_INVALID_VALID_FROM_MSO,
-                ERROR_CODE_INVALID_VALID_FROM_MSO
-            )
-        if (issueLocalDate.isAfter(validFromUtcDate)) {
-            throw ValidationException(
-                ERROR_MESSAGE_INVALID_ISSUE_DATE,
-                ERROR_CODE_INVALID_ISSUE_DATE
-            )
-        }
-    }
-
-    /**
-     * True when every digestID in the MSO for [MDL_NAMESPACE] appears among the received mDL items.
-     * Only the mDL namespace is compared; other namespaces do not affect the result.
-     * Empty MSO digests are treated as not-full so mandatory checks are not vacuously applied,
-     * except that [emptyMeansFull] lets an empty disclosure against an MSO with no mDL digests fail.
-     */
-    fun isMdlNamespaceFullyDisclosed(
-        items: List<DecodedIssuerSignedItem>,
-        mso: Map,
-        emptyMeansFull: Boolean = false,
-    ): Boolean {
-        val msoDigestIds = collectMsoMdlDigestIds(mso)
-        val receivedDigestIds = items
-            .filter { it.namespace == MDL_NAMESPACE }
-            .map { it.digestId }
-            .toSet()
-        if (msoDigestIds.isEmpty()) {
-            return emptyMeansFull && receivedDigestIds.isEmpty()
-        }
-        return receivedDigestIds.containsAll(msoDigestIds)
-    }
-
-    private fun collectMsoMdlDigestIds(mso: Map): Set<BigInteger> {
-        val byNamespace = mso.getOrNull(VALUE_DIGESTS) as? Map ?: return emptySet()
-        val mdlDigests = byNamespace[UnicodeString(MDL_NAMESPACE)] as? Map ?: return emptySet()
-        return mdlDigests.keys.mapNotNull { key ->
-            (key as? UnsignedInteger)?.value
-        }.toSet()
-    }
+    ) = validate(items = items, mso = mso)
 
     /** Types of every element except driving_privileges and the Latin-1 text fields (checked above). */
     private fun validateElementType(identifier: String, value: DataItem) {
@@ -305,8 +237,8 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
         val birthDate = records["birth_date"]?.let { parseFullDate(it) } ?: return
 
         val validityInfo = mso.getOrNull(VALIDITY_INFO) as? Map ?: return
-        val validFrom = utcDateOf(validityInfo.getOrNull(VALID_FROM)) ?: return
-        val signed = utcDateOf(validityInfo.getOrNull(SIGNED)) ?: validFrom
+        val validFrom = MdocValidationHelper.utcDateOf(validityInfo.getOrNull(VALID_FROM)) ?: return
+        val signed = MdocValidationHelper.utcDateOf(validityInfo.getOrNull(SIGNED)) ?: validFrom
         val earliest = if (signed.isBefore(validFrom)) signed else validFrom
         val latest = if (signed.isBefore(validFrom)) validFrom else signed
 
@@ -318,7 +250,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
         val maxAge = ageAt(birthDate, latest)
 
         records["age_in_years"]?.let { ageItem ->
-            // A wrong type is the type check's error (strict only); compared as BigInteger so large values cannot wrap.
+            // Types were already checked, so this is always an UnsignedInteger; compared as BigInteger so large values cannot wrap.
             val declared = (ageItem as? UnsignedInteger)?.value ?: return@let
             if (declared < BigInteger.valueOf(minAge.toLong()) || declared > BigInteger.valueOf(maxAge.toLong())) {
                 logger.severe("age_in_years is inconsistent with birth_date")
@@ -332,7 +264,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
             val isOver = when ((value as? SimpleValue)?.simpleValueType) {
                 SimpleValueType.TRUE -> true
                 SimpleValueType.FALSE -> false
-                else -> return@forEach // not a boolean: a type error, reported only in strict mode
+                else -> return@forEach // not a boolean: already rejected by the element type check
             }
             val consistent = if (isOver) maxAge >= threshold else minAge < threshold
             if (!consistent) {
@@ -344,12 +276,6 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
 
     private fun ageAt(birthDate: LocalDate, date: LocalDate): Int =
         if (birthDate.isAfter(date)) -1 else Period.between(birthDate, date).years
-
-    private fun utcDateOf(item: DataItem?): LocalDate? {
-        val text = (item as? UnicodeString)?.string ?: return null
-        val date = DateUtils.parseDate(text) ?: return null
-        return Instant.ofEpochMilli(date.time).atZone(ZoneOffset.UTC).toLocalDate()
-    }
 
     /** Printable Latin-1 only (0x20–0x7E, 0xA0–0xFF), at most 150 characters. */
     private fun requireLatin1Text(identifier: String, value: DataItem) {

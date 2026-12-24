@@ -96,6 +96,8 @@ object CredentialValidatorConstants {
     const val ERROR_CODE_INVALID_DS_CERT_EKU = "${ERROR_CODE_INVALID}DS_CERT_EKU"
     const val ERROR_MESSAGE_INVALID_DS_CERT_EKU =
         "DS certificate is missing the required mDL extended key usage"
+    const val ERROR_MESSAGE_INVALID_PHOTO_ID_DS_CERT_EKU =
+        "DS certificate is missing the required Photo ID extended key usage"
 
     const val ERROR_CODE_INVALID_DS_CERT_KEY_USAGE = "${ERROR_CODE_INVALID}DS_CERT_KEY_USAGE"
     const val ERROR_MESSAGE_INVALID_DS_CERT_KEY_USAGE =
@@ -168,9 +170,9 @@ object CredentialValidatorConstants {
 
     const val ERROR_CODE_INVALID_PHOTO_ID_ELEMENT = "${ERROR_CODE_INVALID}PHOTO_ID_ELEMENT"
     const val ERROR_MESSAGE_INVALID_PHOTO_ID_ELEMENT_TYPE =
-        "photoId data element has an invalid type"
+        "Photo ID data element has an invalid type"
     const val ERROR_MESSAGE_MISSING_PHOTO_ID_MANDATORY_ELEMENT =
-        "Mandatory photoId data element is missing"
+        "Mandatory Photo ID data element is missing"
 
     const val ERROR_CODE_INVALID_DOC_TYPE = "${ERROR_CODE_INVALID}DOC_TYPE"
     const val ERROR_MESSAGE_MISSING_DOC_TYPE = "docType is missing from the credential"
