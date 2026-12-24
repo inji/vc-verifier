@@ -67,8 +67,25 @@ The `vcResults` entry is the issuer proof and `proofVerificationResult` the hold
 | `missing-device-signed`, `missing-issuer-signed`, `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
 | `non-zero-status`, `missing-documents`, `empty-documents` | Empty | `ERR_DEVICE_RESPONSE_STATUS` |
 
+### Regenerate
+
+Like the mDL samples, these are generated outside the tests and committed as static files. Regenerate
+them as a set with a throwaway test, then delete it:
+
+1. Load `test_device_key_pkcs8.pem` as the holder `KeyPair` (EC P-256; derive the public key from the
+   private key). Use it instead of `MsoMdocDeviceResponseTestDataGenerator.newDeviceKeyPair()` so every
+   sample binds the same `deviceKey`.
+2. Build the `IssuerSigned` bytes with `MsoMdocDeviceResponseTestDataGenerator.issuerSigned(deviceKey, ...)`,
+   which signs the MSO with `test_ds_key_pkcs8.pem` through `MdlEdgeCaseTestDataGenerator.create(...)`
+   with a fixed clock.
+3. Build each file with `deviceResponse(listOf(DocumentSpec(...)))`, applying only the one change the
+   sample is named after, and write the returned base64url string to `presentation/<name>.b64url`.
+
+
 ## Other files
 
 - `test_ds_key_pkcs8.pem`, `test_ds_mdl.pem`, `test_ds_no_key_usage.pem`: test DS key and
   certificates used by `MdlEdgeCaseTestDataGenerator` for failing and edge cases.
-- `test_device_key_pkcs8.pem`: test holder key matching the `deviceKey` in the presentation samples.
+- `test_device_key_pkcs8.pem`: test holder (device) private key matching the `deviceKey` in the
+  presentation samples. No test reads it: it is kept only to regenerate those samples (see
+  [Regenerate](#regenerate-1) under Presentation samples).
