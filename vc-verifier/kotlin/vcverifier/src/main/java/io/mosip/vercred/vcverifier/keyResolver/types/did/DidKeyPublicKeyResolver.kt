@@ -3,6 +3,9 @@ package io.mosip.vercred.vcverifier.keyResolver.types.did
 import io.ipfs.multibase.Multibase
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.JWK_KEY_TYPE_EC
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.JWS_EDDSA_SIGN_ALGO_CONST
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_ALGORITHM
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_MULTICODEC_FIRST
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_MULTICODEC_SECOND
 import io.mosip.vercred.vcverifier.exception.PublicKeyTypeNotSupportedException
 import org.bouncycastle.asn1.edec.EdECObjectIdentifiers
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
@@ -28,9 +31,10 @@ class DidKeyPublicKeyResolver : DidPublicKeyResolver() {
         return when {
             isEd25519KeyType(decodedKey) -> extractEd25519Key(decodedKey)
             isP256KeyType(decodedKey) -> extractP256Key(decodedKey)
+            isRsaKeyType(decodedKey) -> extractRsaKey(decodedKey)
             else -> {
                 throw PublicKeyTypeNotSupportedException(
-                    message = "KeyType - ${decodedKey[0]} is not supported. Supported: ed25519, ecr1"
+                    message = "KeyType - ${decodedKey[0]} is not supported. Supported: ed25519, ecr1, rsa"
                 )
             }
         }
@@ -66,10 +70,22 @@ class DidKeyPublicKeyResolver : DidPublicKeyResolver() {
         return keyFactory.generatePublic(keySpec)
     }
 
+    private fun extractRsaKey(decodedKey: ByteArray): PublicKey {
+        val publicKeyBytes = Arrays.copyOfRange(decodedKey, 2, decodedKey.size)
+        val keySpec = X509EncodedKeySpec(publicKeyBytes)
+        val keyFactory = KeyFactory.getInstance(RSA_ALGORITHM, provider)
+        return keyFactory.generatePublic(keySpec)
+    }
+
     private fun isEd25519KeyType(decodedKey: ByteArray) =
         (decodedKey[0] == ED_KEY_PREFIX && decodedKey[1] == MULTICODEC_TRAILING_BYTE) && decodedKey.size == MULTIBASE_KEY_SIZE
 
     private fun isP256KeyType(decodedKey: ByteArray) =
         decodedKey[0] == P256_KEY_PREFIX_FIRST &&
                 decodedKey[1] == P256_KEY_PREFIX_SECOND
+
+    private fun isRsaKeyType(decodedKey: ByteArray) =
+        decodedKey.size > 2 &&
+                decodedKey[0] == RSA_MULTICODEC_FIRST &&
+                decodedKey[1] == RSA_MULTICODEC_SECOND
 }

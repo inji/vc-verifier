@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.security.KeyPairGenerator
 import java.security.PublicKey
 
 
@@ -44,6 +45,19 @@ class DidKeyPublicKeyResolverTest {
     }
 
     @Test
+    fun `should resolve valid RSA did key`() {
+        val rsaPublicKey = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
+            .generateKeyPair()
+            .public
+        val didKey = rsaDidKey(rsaPublicKey)
+
+        val resolvedKey = resolver.extractPublicKey(createParsedDid(didKey))
+
+        assertEquals("RSA", resolvedKey.algorithm)
+        assertTrue(rsaPublicKey.encoded.contentEquals(resolvedKey.encoded))
+    }
+
+    @Test
     fun `should throw PublicKeyTypeNotSupportedException for unsupported key type`() {
         val prefix = byteArrayOf(0x12, 0x34)
         val pubKey = ByteArray(32) { 0x01 }
@@ -57,7 +71,7 @@ class DidKeyPublicKeyResolverTest {
             }
         print(keyTypeNotSupportedException.message)
         assertEquals(
-            "KeyType - 18 is not supported. Supported: ed25519, ecr1",
+            "KeyType - 18 is not supported. Supported: ed25519, ecr1, rsa",
             keyTypeNotSupportedException.message
         )
     }
@@ -93,4 +107,9 @@ class DidKeyPublicKeyResolverTest {
         didKey.split("did:key:")[1],
         didKey,
     )
+
+    private fun rsaDidKey(publicKey: PublicKey): String {
+        val multicodecKey = byteArrayOf(0x12, 0x05) + publicKey.encoded
+        return "did:key:z${Base58.encode(multicodecKey)}"
+    }
 }

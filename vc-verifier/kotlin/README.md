@@ -311,7 +311,7 @@ the [W3C Verifiable Credentials specification](https://www.w3.org/TR/vc-data-mod
 | Feature                  | Support Status                                                       |
 |--------------------------|----------------------------------------------------------------------|
 | VP credential format     | `ldp_vc` only                                                        |
-| VP proof types           | `Ed25519Signature2018` `Ed25519Signature2020` `JsonWebSignature2020` |
+| VP proof types           | `RsaSignature2018` `Ed25519Signature2018` `Ed25519Signature2020` `EcdsaSecp256r1Signature2019` `EcdsaSecp256k1Signature2019` `JsonWebSignature2020` |
 | Supported DID methods    | `did:web`, `did:key`, `did:jwk`                                      |
 | Embedded VC verification | Full validation, credential status check and signature verification  |
 
@@ -913,7 +913,7 @@ The verifier extracts the public key differently based on the credential format.
 | Source    | Variant | Where is the key?        | If document: key format | Supported Key Types           |
 |-----------|---------|--------------------------|-------------------------|-------------------------------|
 | DID/HTTPS | JWK     | **In-line with the URL** | —                       | ED25519, ECCR1, ECCK1, RSA256 |
-| DID/HTTPS | KEY     | **In-line with the URL** | —                       | ED25519                       |
+| DID/HTTPS | KEY     | **In-line with the URL** | —                       | ED25519, ECCR1, RSA256        |
 | DID/HTTPS | WEB     | **DID Document**         | **JWK**                 | ED25519, ECCR1, ECCK1, RSA256 |
 |           |         |                          | **HEX**                 | ECCK1, ED25519                |
 |           |         |                          | **PEM**                 | ED25519, RSA256               |
