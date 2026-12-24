@@ -7,11 +7,22 @@ base64url CBOR. Base45 (QR transport) is not accepted.
 
 | Shape | Structure |
 |---|---|
-| A | `{ issuerAuth, nameSpaces }` |
-| B | `{ docType, issuerSigned: { issuerAuth, nameSpaces } }` |
+| A | `{ issuerAuth, ? nameSpaces }` |
+| B | `{ docType, issuerSigned: { issuerAuth, ? nameSpaces } }` |
 | C | `{ documents: [ { docType, issuerSigned } ] }`, only `documents[0]` is used |
 
-All checks run for every shape.
+All checks run for every shape. `nameSpaces` is optional (ISO 18013-5): when it is missing, no
+issuer-signed element is disclosed. If a namespace is repeated, the last one is used.
+
+An `IssuerSignedItem` that repeats a key is rejected with `ERR_INVALID_ISSUER_SIGNED_ITEM`, because
+its decoded value could differ from the bytes that were hashed.
+
+The CBOR is checked before it is decoded: nesting deeper than 64 levels (arrays, maps, tags and
+indefinite-length strings each count as one level), or a length beyond the data, is rejected. The
+credential then returns a failed result instead of exhausting memory or the stack. The error code
+depends on where the problem is: usually `ERR_GENERIC`, but `ERR_INVALID_ISSUER_SIGNED_ITEM` for a
+field, `ERR_INVALID_MSO` for the `issuerAuth` payload, and `ERR_INVALID_PROTECTED_HEADER` for the
+protected header.
 
 ## Checks
 
@@ -70,5 +81,6 @@ is temporary, until Inji Certify issues conformant mDLs.
 
 - IACA trust chain and CRL: the DS certificate is not validated against a trusted root
 - ES384, ES512, EdDSA
-- Device authentication (holder binding) for presentations
+- Device authentication (holder binding): done for presentations, see
+  [mso-mdoc-presentation-verification-support.md](mso-mdoc-presentation-verification-support.md)
 - Field rules for docTypes other than mDL

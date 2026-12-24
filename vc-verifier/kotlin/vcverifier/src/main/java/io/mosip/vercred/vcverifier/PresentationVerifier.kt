@@ -33,6 +33,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIA
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.HOLDER_PROOF_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.INVALID_HOLDER_PROOF_MSG
 import io.mosip.vercred.vcverifier.constants.Shared.KEY_VERIFIABLE_CREDENTIAL
+import io.mosip.vercred.vcverifier.presentationverifier.msomdoc.MsoMdocPresentationVerifier
 import io.mosip.vercred.vcverifier.proof.DataIntegrityProofVerifier
 import io.mosip.vercred.vcverifier.data.PresentationVerificationResult
 import io.mosip.vercred.vcverifier.data.PresentationResultWithCredentialStatus
@@ -59,6 +60,7 @@ import io.mosip.vercred.vcverifier.signature.impl.ED25519SignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.signature.impl.ES256KSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.signature.impl.ES256SignatureVerifierImpl
+import io.mosip.vercred.vcverifier.utils.MsoMdocSessionTranscript
 import io.mosip.vercred.vcverifier.utils.Util
 import io.mosip.vercred.vcverifier.utils.asIterable
 import org.json.JSONArray
@@ -652,4 +654,92 @@ class PresentationVerifier {
         return PresentationResultWithCredentialStatusV2(presentationVerificationResult, vcVerificationResults)
     }
 
+    /**
+     * Verifies an `mso_mdoc` presentation received over OpenID4VP 1.0: one `vp_token` entry for an
+     * `mso_mdoc` DCQL query, which is a base64url-encoded ISO 18013-5 `DeviceResponse`.
+     *
+     * In OpenID4VP each mdoc comes in its own DeviceResponse (also with DCQL `multiple: true`), so the
+     * DeviceResponse must hold exactly one document; more than one is rejected with
+     * `ERR_INVALID_DEVICE_RESPONSE`, never partly checked.
+     *
+     * It checks the issuer proof (`issuerSigned`, with the same checks as
+     * [CredentialsVerifier.verify] for `MSO_MDOC`, plus `Document.docType` against the MSO) and the
+     * holder proof (`deviceSignature` over the OpenID4VP 1.0 SessionTranscript built from the session
+     * values below, and `keyAuthorizations` for device-signed elements). `deviceMac` is not
+     * supported yet and is rejected with `ERR_UNSUPPORTED_DEVICE_AUTH`.
+     *
+     * The result has the same shape as for an `ldp_vc` presentation ([verifyV2]):
+     * - `vcResults`: one entry. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc`
+     *   credential, and `verificationResult` is its issuer proof,
+     *   including the docType check. An expired mDL is successful with `ERR_VC_EXPIRED`.
+     * - `proofVerificationResult`: the holder proof. When the issuer proof failed, the holder proof
+     *   cannot be checked, so it fails with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse
+     *   itself is rejected, it carries that error and `vcResults` is empty.
+     *
+     * Wallet-signed elements (`deviceSigned.nameSpaces`) are checked but not returned, and claims are
+     * not returned: read them from `vc`. Check the docType in the MSO against the request.
+     *
+     * The DS certificate is not checked against a trusted issuer (IACA) root yet: success means "signed
+     * by the certificate in the mdoc", which anyone can create.
+     *
+     * Pass the verifier's own request values, never values read from the wallet's response:
+     * @param deviceResponse one `vp_token` entry (base64url CBOR `DeviceResponse`).
+     * @param clientId `client_id` exactly as sent in the request, including its prefix
+     *   (e.g. `x509_san_dns:verifier.example.com`).
+     * @param nonce `nonce` from the request.
+     * @param jwkThumbprint JWK SHA-256 thumbprint (RFC 7638) of the verifier's response-encryption
+     *   key for `direct_post.jwt`, or null when the response was not encrypted. This is the 32-byte
+     *   digest, not its base64url text: `JWK.parse(jwkJson).computeThumbprint().decode()` with Nimbus.
+     * @param responseUri `response_uri` from the request (or `redirect_uri` for redirect response modes).
+     * @param mdocStrictProfile as for [CredentialsVerifier.verify].
+     * @throws IllegalArgumentException when a session value is blank or [jwkThumbprint] is not 32 bytes.
+     */
+    @JvmOverloads
+    fun verifyDeviceResponse(
+        deviceResponse: String,
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+        mdocStrictProfile: Boolean = false,
+    ): PresentationVerificationResultV2 {
+        logger.info("Received mso_mdoc presentation for verification")
+        val sessionTranscript = MsoMdocSessionTranscript.build(
+            clientId = clientId,
+            nonce = nonce,
+            jwkThumbprint = jwkThumbprint,
+            responseUri = responseUri,
+        )
+        return MsoMdocPresentationVerifier(mdocStrictProfile)
+            .verify(deviceResponse, sessionTranscript)
+    }
+
+    /**
+     * [verifyDeviceResponse], plus the status list (revocation / suspension) check when the issuer
+     * proof verified. `credentialStatus` is empty when it was not checked, when the MSO has no status
+     * list, or when no result matches [statusPurposeList]. The status does not
+     * change the verification results, so check both.
+     *
+     * @param statusPurposeList as for [CredentialsVerifier.getCredentialStatus]; empty for all.
+     */
+    @JvmOverloads
+    fun verifyDeviceResponseAndGetCredentialStatus(
+        deviceResponse: String,
+        clientId: String,
+        nonce: String,
+        jwkThumbprint: ByteArray?,
+        responseUri: String,
+        statusPurposeList: List<String> = emptyList(),
+        mdocStrictProfile: Boolean = false,
+    ): PresentationResultWithCredentialStatusV2 {
+        logger.info("Received mso_mdoc presentation for verification and status check")
+        val sessionTranscript = MsoMdocSessionTranscript.build(
+            clientId = clientId,
+            nonce = nonce,
+            jwkThumbprint = jwkThumbprint,
+            responseUri = responseUri,
+        )
+        return MsoMdocPresentationVerifier(mdocStrictProfile)
+            .verifyAndGetCredentialStatus(deviceResponse, sessionTranscript, statusPurposeList)
+    }
 }

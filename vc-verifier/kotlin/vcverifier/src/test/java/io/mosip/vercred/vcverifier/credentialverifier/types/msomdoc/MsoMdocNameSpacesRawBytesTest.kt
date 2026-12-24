@@ -1,7 +1,5 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl.MDL_DOCTYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.mdl.MDL_NAMESPACE
 import co.nstant.`in`.cbor.CborDecoder
 import co.nstant.`in`.cbor.CborEncoder
 import co.nstant.`in`.cbor.model.Array
@@ -11,13 +9,16 @@ import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_DOCTYPE
+import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.exception.ValidationException
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import testutils.MdlEdgeCaseTestDataGenerator
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -58,6 +59,35 @@ class MsoMdocNameSpacesRawBytesTest {
         val raw = MsoMdocNameSpacesRawBytes.extract(encode(credential))
         assertEquals(listOf("a", "b"), identifiersOf(raw))
         assertArrayEquals(encode(taggedItem("a")), raw.getValue(MDL_NAMESPACE)[0])
+    }
+
+    private fun itemNamespaces(vararg identifiers: String): Map {
+        val item = byteArrayOf((0xa2 + identifiers.size).toByte()) +
+            encode(UnicodeString("digestID")) + encode(UnsignedInteger(0)) +
+            identifiers.fold(ByteArray(0)) { bytes, identifier ->
+                bytes + encode(UnicodeString("elementIdentifier")) + encode(UnicodeString(identifier))
+            } +
+            encode(UnicodeString("elementValue")) + encode(UnicodeString("value"))
+        return Map().apply {
+            put(UnicodeString(MDL_NAMESPACE), Array().apply { add(ByteString(item).apply { setTag(24) }) })
+        }
+    }
+
+    @Test
+    fun `an IssuerSignedItem that repeats a key is rejected`() {
+        val namespaces = itemNamespaces("given_name", "family_name")
+
+        val exception = assertThrows(ValidationException::class.java) { decodeIssuerSignedItems(namespaces) }
+
+        assertEquals(ERROR_CODE_INVALID_ISSUER_SIGNED_ITEM, exception.errorCode)
+    }
+
+    @Test
+    fun `the same IssuerSignedItem with one elementIdentifier decodes`() {
+        val items = decodeIssuerSignedItems(itemNamespaces("given_name"))
+
+        assertEquals(listOf("given_name"), items.map { it.elementIdentifier })
+        assertEquals(UnicodeString("value"), items.single().elementValue)
     }
 
     @Test

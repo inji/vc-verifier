@@ -51,9 +51,12 @@ data model and proof structure.
 
 ### 2.2 Verifiable Presentation (VP) Format
 
-Currently, only Verifiable Presentations containing `ldp_vc` credentials are supported.
+Supported presentations:
 
-* The verifier processes both the VP proof and each embedded VC.
+* `ldp_vc`: JSON-LD Verifiable Presentations. The verifier processes both the VP proof and each embedded VC.
+* `mso_mdoc`: an ISO 18013-5 `DeviceResponse` received over OpenID4VP 1.0, verified with
+  `PresentationVerifier.verifyDeviceResponse` (issuer proof and `deviceSignature` holder proof; exactly one
+  document per `DeviceResponse`). See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md).
 * Support for presentations containing other VC formats (e.g., `vc+sd-jwt`,`cwt_vc` ) is planned for future
   versions.
 
@@ -868,6 +871,42 @@ The VP proof is valid. The first VC is valid and not revoked; the second VC is e
 ```
 The VP proof is invalid. The first VC is valid and not revoked; the second VC is invalid and the status check failed due to a network error.
 
+**Verify an mso_mdoc DeviceResponse (OpenID4VP 1.0)**
+
+```kotlin
+fun verifyDeviceResponse(
+    deviceResponse: String,
+    clientId: String,
+    nonce: String,
+    jwkThumbprint: ByteArray?,
+    responseUri: String,
+    mdocStrictProfile: Boolean = false,
+): PresentationVerificationResultV2
+```
+
+* **Parameters:**
+    * `deviceResponse`: the base64url `DeviceResponse`, one `vp_token` entry for an `mso_mdoc` DCQL query.
+    * `clientId`, `nonce`, `responseUri`: the values of the authorization request, for the SessionTranscript.
+    * `jwkThumbprint`: the SHA-256 JWK thumbprint of the verifier's response encryption key, or `null` when
+      the response was not encrypted.
+    * `mdocStrictProfile`: as for `CredentialsVerifier.verify`.
+* **Returns** `PresentationVerificationResultV2`, as for an `ldp_vc` presentation:
+    * `vcResults`: one entry. `vc` is the document's `issuerSigned` as a base64url `mso_mdoc` credential,
+      and `verificationResult` is its issuer proof (including the docType check).
+    * `proofVerificationResult`: the holder proof. When the issuer proof failed, the holder proof cannot be
+      checked, so it is `false` with `ERR_HOLDER_PROOF_NOT_CHECKED`. When the DeviceResponse is rejected, it carries that error and
+      `vcResults` is empty.
+
+  The `DeviceResponse` must hold exactly one document, as in OpenID4VP; more than one is rejected with
+  `ERR_INVALID_DEVICE_RESPONSE`. Claims are not returned: read them from `vc`. Wallet-signed elements are checked but not returned.
+  Check the `docType` in the MSO against your request.
+
+`verifyDeviceResponseAndGetCredentialStatus(...)` takes the same values plus `statusPurposeList`, and returns
+`PresentationResultWithCredentialStatusV2`, with the status list result when the issuer proof verified.
+
+See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md)
+for the checks, the result fields and what the caller must still check.
+
 ### Supported Features Summary
 
 #### VC Format v/s features
@@ -875,7 +914,7 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | Format                    | Validation | Signature Verification | Status Check | VP Support |
 |---------------------------|------------|------------------------|--------------|------------|
 | `ldp_vc`                  | ✔️         | ✔️                     | ✔️           | ✔️         |
-| `mso_mdoc`                | ✔️         | ✔️                     | ❌            | ❌          |
+| `mso_mdoc`                | ✔️         | ✔️                     | ✔️           | ✔️ (OpenID4VP DeviceResponse) |
 | `vc+sd-jwt` / `dc+sd-jwt` | ✔️         | ✔️                     | ❌            | ❌          |
 | `cwt_vc`                  | ✔️         | ✔️                     | ❌            | ❌          |
 | `jwt_vc_json`             | ✔️         | ✔️                     | ❌            | ❌          |
@@ -890,6 +929,8 @@ The VP proof is invalid. The first VC is valid and not revoked; the second VC is
 | `verifyCredentials(...)` (Deprecated)                    | ❌          | ✔️                     | ❌            |
 | `PresentationVerifier.verify(presentation)`              | ✔️         | ✔️                     | ❌            |
 | `PresentationVerifier.verifyAndGetCredentialStatus(...)` | ✔️         | ✔️                     | ✔️           |
+| `PresentationVerifier.verifyDeviceResponse(...)`    | ✔️         | ✔️ (issuer + holder)   | ❌            |
+| `PresentationVerifier.verifyDeviceResponseAndGetCredentialStatus(...)` | ✔️ | ✔️ (issuer + holder) | ✔️ |
 
 ## Public Key Extraction
 
@@ -1089,6 +1130,28 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 
 For other unknown exceptions, error code will be `ERR_GENERIC`
 
+
+**mso_mdoc presentation (DeviceResponse) Error Codes**
+
+The issuer proof of the document returns the mso_mdoc VC error codes above in
+`vcResults[].verificationResult`, plus `ERR_INVALID_DOC_TYPE` when `Document.docType` differs from the MSO
+`docType`. The DeviceResponse and the holder proof return, in `proofVerificationResult`:
+
+| Check                                                         | Error Code                              |
+|---------------------------------------------------------------|-----------------------------------------|
+| DeviceResponse or document cannot be read, more than one document, `version` not 1.x, `issuerSigned` not `{ issuerAuth, ? nameSpaces }`, invalid `deviceSigned.nameSpaces` | ERR_INVALID_DEVICE_RESPONSE |
+| `status` not 0, or no documents                               | ERR_DEVICE_RESPONSE_STATUS              |
+| MSO device key not an EC2 P-256 COSE_Key                      | ERR_INVALID_DEVICE_KEY                  |
+| `deviceAuth` or `deviceSignature` malformed, alg not ES256, unsupported `crit` | ERR_INVALID_DEVICE_AUTH |
+| `deviceMac` (not supported yet)                               | ERR_UNSUPPORTED_DEVICE_AUTH             |
+| `deviceSignature` does not verify for this session            | ERR_INVALID_DEVICE_SIGNATURE            |
+| device-signed element not allowed by `keyAuthorizations`      | ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT  |
+| holder proof not checked, because the issuer proof of the document failed | ERR_HOLDER_PROOF_NOT_CHECKED |
+
+For other unexpected exceptions, error code will be `ERR_SIGNATURE_VERIFICATION_FAILED`
+
+See [`doc/mso-mdoc-presentation-verification-support.md`](../../doc/mso-mdoc-presentation-verification-support.md#checks)
+for each check.
 
 **Status Check Error Codes**
 

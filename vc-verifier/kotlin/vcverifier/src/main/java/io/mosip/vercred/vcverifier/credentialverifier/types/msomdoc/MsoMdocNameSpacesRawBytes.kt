@@ -1,5 +1,8 @@
 package io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc
 
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOCUMENTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUER_SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.NAME_SPACES
 import io.mosip.vercred.vcverifier.utils.CborByteScanner
 
 /**
@@ -93,6 +96,7 @@ internal object MsoMdocNameSpacesRawBytes {
         return result
     }
 
+    /** A repeated namespace keeps the last one, like cbor-java. */
     private fun readNameSpacesMap(scanner: CborByteScanner): Map<String, List<ByteArray>> {
         val mapSize = scanner.readMapSize()
         val result = linkedMapOf<String, List<ByteArray>>()
@@ -114,6 +118,4 @@ internal object MsoMdocNameSpacesRawBytes {
         }
         return result
     }
-
-    private const val ISSUER_SIGNED = "issuerSigned"
 }

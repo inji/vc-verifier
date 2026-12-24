@@ -1,6 +1,8 @@
 package io.mosip.vercred.vcverifier
 
+import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.UnicodeString
+import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mockk.Runs
 import io.mockk.every
 import io.mockk.just
@@ -25,10 +27,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
 import io.mosip.vercred.vcverifier.data.CredentialVerificationSummary
 import io.mosip.vercred.vcverifier.networkManager.NetworkManagerClient
+import io.mosip.vercred.vcverifier.testHelpers.MdlEdgeCaseTestDataGenerator
 import io.mosip.vercred.vcverifier.utils.LocalDocumentLoader
 import io.mosip.vercred.vcverifier.utils.DateUtils
 import io.mosip.vercred.vcverifier.utils.Util
-import testutils.MdlEdgeCaseTestDataGenerator
 import org.json.JSONObject
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -41,12 +43,20 @@ import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.Timeout
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 import org.threeten.bp.Clock
 import org.threeten.bp.Instant
 import org.threeten.bp.ZoneOffset
 import testutils.mockHttpResponse
 import testutils.readClasspathFile
+import io.mosip.vercred.vcverifier.utils.CborDataItemUtils
+import java.util.Base64
 import java.util.concurrent.TimeUnit
+import co.nstant.`in`.cbor.model.Array as CborArray
+import co.nstant.`in`.cbor.model.Map as CborMap
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class CredentialsVerifierTest {
@@ -237,6 +247,19 @@ class CredentialsVerifierTest {
 
         assertFalse(result.verificationStatus)
         assertEquals(ERROR_CODE_VERIFICATION_FAILED, result.verificationErrorCode)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unsafeCborMdocCredentials")
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `unsafe CBOR in an mso_mdoc credential returns a failed result instead of crashing`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        credential: String,
+    ) {
+        val result = CredentialsVerifier().verify(credential, MSO_MDOC)
+
+        assertFalse(result.verificationStatus)
+        assertEquals(ERROR_CODE_GENERIC, result.verificationErrorCode)
     }
 
     @Test
@@ -775,5 +798,69 @@ class CredentialsVerifierTest {
 
         assertTrue(result.verificationStatus)
         assertEquals("", result.verificationErrorCode)
+    }
+
+    // nameSpaces is optional in ISO 18013-5 IssuerSigned
+
+    @ParameterizedTest
+    @ValueSource(strings = ["LATEST", "ISSUER_SIGNED", "DOCUMENTS"])
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `mDL without nameSpaces verifies in every shape`(shape: String) {
+        val result = CredentialsVerifier().verify(mdlWithNameSpaces(MdlEdgeCaseTestDataGenerator.Shape.valueOf(shape), nameSpaces = null), MSO_MDOC)
+
+        assertTrue(result.verificationStatus, result.verificationMessage)
+        assertEquals("", result.verificationErrorCode)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["LATEST", "ISSUER_SIGNED", "DOCUMENTS"])
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `mDL with empty nameSpaces verifies in every shape`(shape: String) {
+        val result = CredentialsVerifier().verify(mdlWithNameSpaces(MdlEdgeCaseTestDataGenerator.Shape.valueOf(shape), nameSpaces = CborMap()), MSO_MDOC)
+
+        assertTrue(result.verificationStatus, result.verificationMessage)
+        assertEquals("", result.verificationErrorCode)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["LATEST", "ISSUER_SIGNED", "DOCUMENTS"])
+    @Timeout(value = 20, unit = TimeUnit.SECONDS)
+    fun `mDL whose nameSpaces is not a map fails in every shape`(shape: String) {
+        val result = CredentialsVerifier().verify(mdlWithNameSpaces(MdlEdgeCaseTestDataGenerator.Shape.valueOf(shape), nameSpaces = UnsignedInteger(0)), MSO_MDOC)
+
+        assertFalse(result.verificationStatus)
+        assertEquals(ERROR_CODE_GENERIC, result.verificationErrorCode)
+    }
+
+    /** A valid mDL of [shape] whose IssuerSigned `nameSpaces` is replaced by [nameSpaces], or removed when null. */
+    private fun mdlWithNameSpaces(shape: MdlEdgeCaseTestDataGenerator.Shape, nameSpaces: DataItem?): String {
+        val credential = MdlEdgeCaseTestDataGenerator.create(shape = shape)
+        val decoded = CborDataItemUtils.fromByteArray(Base64.getUrlDecoder().decode(credential)) as CborMap
+        val issuerSigned = when (shape) {
+            MdlEdgeCaseTestDataGenerator.Shape.LATEST -> decoded
+            MdlEdgeCaseTestDataGenerator.Shape.ISSUER_SIGNED -> decoded.get(UnicodeString("issuerSigned")) as CborMap
+            MdlEdgeCaseTestDataGenerator.Shape.DOCUMENTS ->
+                ((decoded.get(UnicodeString("documents")) as CborArray).dataItems[0] as CborMap)
+                    .get(UnicodeString("issuerSigned")) as CborMap
+        }
+        issuerSigned.remove(UnicodeString("nameSpaces"))
+        if (nameSpaces != null) issuerSigned.put(UnicodeString("nameSpaces"), nameSpaces)
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(CborDataItemUtils.toByteArray(decoded))
+    }
+
+    /**
+     * Shape A credentials whose `issuerAuth` cbor-java alone cannot decode safely: it recurses once per
+     * nesting level and allocates from the declared length, which ends in an Error, not an Exception.
+     */
+    fun unsafeCborMdocCredentials(): List<Arguments> {
+        val issuerAuthKey = byteArrayOf(0x6a) + "issuerAuth".toByteArray()
+        fun credential(issuerAuth: ByteArray) =
+            Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0xa1.toByte()) + issuerAuthKey + issuerAuth)
+        val nesting = 100_000
+        return listOf(
+            Arguments.of("deeply nested", credential(ByteArray(nesting) { 0x81.toByte() } + 0x00)),
+            // A byte string that declares 2^31 - 1 bytes and carries none.
+            Arguments.of("huge declared length", credential(byteArrayOf(0x5a, 0x7f, 0xff.toByte(), 0xff.toByte(), 0xff.toByte()))),
+        )
     }
 }

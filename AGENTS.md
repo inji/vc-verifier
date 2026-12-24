@@ -52,7 +52,7 @@ Java 17 is required. The project uses AGP 8.3.0 with `compileSdk = 33` and `minS
 
 **Supported formats** (`CredentialFormat` enum):
 - `LDP_VC` — JSON-LD with Linked Data Proofs → `LdpVerifiableCredential`
-- `MSO_MDOC` — base64url CBOR/COSE (ISO 18013-5 mDL) → `MsoMdocVerifiableCredential` / `MsoMdocValidator` / `MsoMdocVerifier` for generic mdoc checks, plus per-docType checks chosen by `MdocDocTypes` (mDL: `types/msomdoc/mdl/MdlValidator` / `MdlVerifier`). See `doc/mso-mdoc-verification-support.md`. Accepts shapes A/B/C; Base45 is not supported.
+- `MSO_MDOC` — base64url CBOR/COSE (ISO 18013-5 mDL) → `MsoMdocVerifiableCredential` / `MsoMdocValidator` / `MsoMdocVerifier` for generic mdoc checks, plus per-docType checks chosen by `MsoMdocDocTypes` (mDL: `validator/MdlValidator` / `verifier/MdlVerifier`). See `doc/mso-mdoc-verification-support.md`. Accepts shapes A/B/C; Base45 is not supported.
 - `VC_SD_JWT` / `DC_SD_JWT` — SD-JWT → `SdJwtVerifiableCredential` (same impl for both)
 - `CWT_VC` — CBOR Web Token → `CwtVerifiableCredential`
 - `JWT_VC_JSON` — JWT → `JwtVerifiableCredential`
@@ -66,7 +66,7 @@ Each format has a matching validator (`credentialverifier/validator/`) and verif
 
 **`SignatureFactory`** (`signature/SignatureFactory.kt`) — maps JWS algorithm strings to verifier implementations (PS256, RS256, EdDSA, ES256K, ES256). COSE signatures for `mso_mdoc` and `cwt_vc` use `CoseSignatureVerifierImpl` directly, not through this factory.
 
-**`PresentationVerifier`** (`PresentationVerifier.kt`) — handles Verifiable Presentations (VP). Verifies the VP proof using the same LDP machinery, then performs holder binding checks for `did:key` and `did:jwk` holder DIDs. VCs inside the VP are verified as `LDP_VC` only.
+**`PresentationVerifier`** (`PresentationVerifier.kt`) — handles Verifiable Presentations (VP). Verifies the VP proof using the same LDP machinery, then performs holder binding checks for `did:key` and `did:jwk` holder DIDs. VCs inside the VP are verified as `LDP_VC` only. `verifyDeviceResponse` separately verifies an `mso_mdoc` OpenID4VP 1.0 `DeviceResponse` (issuer proof with the credential checks on a strictly parsed, as-received `issuerSigned`, holder proof via `deviceSignature` over the OpenID4VP SessionTranscript), returned in the same V2 result classes as `ldp_vc` presentations; see `presentationverifier/msomdoc/` (the `DeviceResponseParser` and `MsoMdocSessionTranscript` it uses are in `utils/`) and `doc/mso-mdoc-presentation-verification-support.md`.
 
 ### Public API Entry Points
 
@@ -74,6 +74,8 @@ Each format has a matching validator (`credentialverifier/validator/`) and verif
 - `CredentialsVerifier.verifyAndGetCredentialStatus(credential, format, statusPurposeList)` → `CredentialVerificationSummary`
 - `PresentationVerifier.verify(presentation)` → `PresentationVerificationResult` (V1, uses `VPVerificationStatus` enum)
 - `PresentationVerifier.verifyV2(presentation)` → `PresentationVerificationResultV2` (V2, returns structured `VerificationResult`)
+- `PresentationVerifier.verifyDeviceResponse(deviceResponse, clientId, nonce, jwkThumbprint, responseUri)` → `PresentationVerificationResultV2` (exactly one document per DeviceResponse: one `vcResults` entry with its `issuerSigned` and issuer proof, the holder proof in `proofVerificationResult`; no claims)
+- `PresentationVerifier.verifyDeviceResponseAndGetCredentialStatus(...)` → `PresentationResultWithCredentialStatusV2` (the same plus the status list result)
 - V2 variants of VP methods also expose per-VC `VerificationResult` instead of the enum-based `VerificationStatus`
 
 ### Test Infrastructure

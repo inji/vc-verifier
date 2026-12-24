@@ -29,21 +29,22 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALUE_DIGESTS_STRUCTURE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_UNTIL
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ALGORITHM
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DIGEST_ID_MAX_EXCLUSIVE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MSO_VERSION_PATTERN
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VERSION
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ALGORITHM
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID_MAX_EXCLUSIVE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.EXPECTED_UPDATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MDOC_VERSION_PATTERN
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MSO_DEVICE_KEY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VERSION
+import io.mosip.vercred.vcverifier.credentialverifier.types.MsoMdocVerifiableCredential
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocDocTypes
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.requireSupportedDigestAlgorithm
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DOC_TYPE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.EXPECTED_UPDATE
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocClock
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MdocDocTypes
+import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocClock
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.decodeIssuerSignedItems
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerifiableCredential
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.SIGNED
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.exception.UnknownException
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
@@ -72,7 +73,7 @@ class MsoMdocValidator(
             val isExpired = validateValidityInfo(mso)
             // docType-specific checks (e.g. mDL) run before the soft-expiry result, so an expired
             // credential still gets them.
-            MdocDocTypes.validatorFor(mso)?.validate(
+            MsoMdocDocTypes.validatorFor(mso)?.validate(
                 decodeIssuerSignedItems(credentialData.issuerSigned.namespaces),
                 mso,
                 options,
@@ -92,7 +93,7 @@ class MsoMdocValidator(
             VERSION,
             DIGEST_ALGORITHM,
             VALUE_DIGESTS,
-            "deviceKeyInfo",
+            MSO_DEVICE_KEY_INFO,
             DOC_TYPE,
             VALIDITY_INFO
         )
@@ -115,7 +116,7 @@ class MsoMdocValidator(
         }
 
         val version = (mso.getOrNull(VERSION) as? UnicodeString)?.string
-        if (version == null || !MSO_VERSION_PATTERN.matches(version)) {
+        if (version == null || !MDOC_VERSION_PATTERN.matches(version)) {
             logger.severe("MSO version major must be 1, found: $version")
             throw ValidationException(
                 ERROR_MESSAGE_INVALID_MSO_VERSION,
@@ -225,7 +226,7 @@ class MsoMdocValidator(
         val signedMillis = parseDate(signedString)!!.time
         val now = options.currentTimeMillis()
 
-        if (MdocClock.isAfterNow(validFromMillis, now)) {
+        if (MsoMdocClock.isAfterNow(validFromMillis, now)) {
             logger.severe("Error while doing validity verification - validFrom is in the future")
             throw ValidationException(
                 ERROR_CURRENT_DATE_BEFORE_VALID_FROM,
@@ -233,7 +234,7 @@ class MsoMdocValidator(
             )
         }
 
-        if (MdocClock.isAfterNow(signedMillis, now)) {
+        if (MsoMdocClock.isAfterNow(signedMillis, now)) {
             logger.severe("Error while doing validity verification - MSO was signed with invalid date")
             throw ValidationException(
                 ERROR_MESSAGE_INVALID_SIGNED_MSO,
@@ -257,7 +258,7 @@ class MsoMdocValidator(
         }
 
         // Expired only once validUntil is more than the tolerance in the past.
-        val isExpired = MdocClock.isBeforeNow(validUntilMillis, now)
+        val isExpired = MsoMdocClock.isBeforeNow(validUntilMillis, now)
         if (isExpired) {
             logger.severe("Error while doing validity verification - MSO validUntil is in the past")
         }

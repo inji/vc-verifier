@@ -23,9 +23,8 @@ class Base64Encoder {
     private fun javaBase64UrlEncode(data: ByteArray): String =
         getUrlEncoder().withoutPadding().encodeToString(data)
 
-    private fun androidBase64UrlEncode(data: ByteArray): String {
-        val base64 = encodeToString(data, NO_PADDING)
-        return base64
-    }
+    // Android below 8 has no java.util.Base64; URL_SAFE and NO_WRAP make it base64url on one line.
+    private fun androidBase64UrlEncode(data: ByteArray): String =
+        encodeToString(data, URL_SAFE or NO_PADDING or NO_WRAP)
 }
 

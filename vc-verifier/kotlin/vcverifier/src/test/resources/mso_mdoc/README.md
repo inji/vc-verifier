@@ -36,7 +36,56 @@ These samples follow the layout of the inji-verify `verify-core/src/test/resourc
 That set could not be used as-is: its `issue_date` is a day after `validFrom`, and the expired sample's
 `signed` is before the DS certificate's `notBefore`, so both fail checks this library makes.
 
+## Presentation samples (`presentation/*.b64url`)
+
+`MsoMdocPresentationSamplesTest` runs every sample through `PresentationVerifier.verifyDeviceResponse`.
+Each failing sample is a valid `DeviceResponse` with **one** change, so it fails only the validation it is
+named after. The dates and DS certificate are the ones above, except in `expired`.
+
+Each file is one base64url `DeviceResponse`. Verify with `MsoMdocDeviceResponseTestDataGenerator.DEFAULT_SESSION`:
+
+- `clientId`: `x509_san_dns:verifier.example.com`
+- `nonce`: `n-0S6_WzA2Mj`
+- `jwkThumbprint`: the 32 bytes `00 01 02 … 1f` (null for `valid-unencrypted-response`)
+- `responseUri`: `https://verifier.example.com/vp-submission`
+
+The `vcResults` entry is the issuer proof and `proofVerificationResult` the holder proof:
+
+| File | `vcResults` | `proofVerificationResult` |
+|---|---|---|
+| `valid`, `valid-unencrypted-response`, `valid-selective-disclosure`, `valid-device-signed-element` | Passes | Passes |
+| `expired` | `true` + `ERR_VC_EXPIRED` | Passes |
+| `wrong-nonce`, `wrong-client-id`, `wrong-response-uri`, `wrong-jwk-thumbprint`, `wrong-device-key` | Passes | `ERR_INVALID_DEVICE_SIGNATURE` |
+| `unsupported-device-alg`, `device-signature-and-mac`, `missing-device-auth` | Passes | `ERR_INVALID_DEVICE_AUTH` |
+| `device-mac` | Passes | `ERR_UNSUPPORTED_DEVICE_AUTH` |
+| `missing-device-key` (empty `deviceKeyInfo`) | Passes | `ERR_INVALID_DEVICE_KEY` |
+| `unauthorized-device-signed-element` | Passes | `ERR_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT` |
+| `doctype-mismatch` | `ERR_INVALID_DOC_TYPE` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `tampered-element` | `ERR_LIKELY_TAMPERED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `invalid-issuer-signature` | `ERR_SIGNATURE_VERIFICATION_FAILED` | `ERR_HOLDER_PROOF_NOT_CHECKED` |
+| `two-valid-documents`, `two-documents-second-tampered` (a DeviceResponse holds exactly one document) | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
+| `missing-device-signed`, `missing-issuer-signed`, `unsupported-version`, `trailing-bytes`, `duplicate-map-key`, `malformed-cbor`, `huge-declared-length`, `deeply-nested` | Empty | `ERR_INVALID_DEVICE_RESPONSE` |
+| `non-zero-status`, `missing-documents`, `empty-documents` | Empty | `ERR_DEVICE_RESPONSE_STATUS` |
+
+### Regenerate
+
+Like the mDL samples, these are generated outside the tests and committed as static files. Regenerate
+them as a set with a throwaway test, then delete it:
+
+1. Load `test_device_key_pkcs8.pem` as the holder `KeyPair` (EC P-256; derive the public key from the
+   private key). Use it instead of `MsoMdocDeviceResponseTestDataGenerator.newDeviceKeyPair()` so every
+   sample binds the same `deviceKey`.
+2. Build the `IssuerSigned` bytes with `MsoMdocDeviceResponseTestDataGenerator.issuerSigned(deviceKey, ...)`,
+   which signs the MSO with `test_ds_key_pkcs8.pem` through `MdlEdgeCaseTestDataGenerator.create(...)`
+   with a fixed clock.
+3. Build each file with `deviceResponse(listOf(DocumentSpec(...)))`, applying only the one change the
+   sample is named after, and write the returned base64url string to `presentation/<name>.b64url`.
+
+
 ## Other files
 
 - `test_ds_key_pkcs8.pem`, `test_ds_mdl.pem`, `test_ds_no_key_usage.pem`: test DS key and
   certificates used by `MdlEdgeCaseTestDataGenerator` for failing and edge cases.
+- `test_device_key_pkcs8.pem`: test holder (device) private key matching the `deviceKey` in the
+  presentation samples. No test reads it: it is kept only to regenerate those samples (see
+  [Regenerate](#regenerate-1) under Presentation samples).
