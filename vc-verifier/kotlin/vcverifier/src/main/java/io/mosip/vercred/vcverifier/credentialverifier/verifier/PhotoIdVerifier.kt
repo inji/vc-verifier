@@ -6,6 +6,7 @@ import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.MDOC_DS_EKU
 import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_NAMESPACE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
+import io.mosip.vercred.vcverifier.utils.MsoMdocVerificationHelper
 import java.security.cert.X509Certificate
 
 /**
@@ -27,15 +28,15 @@ internal object PhotoIdVerifier : MsoMdocDocTypeVerifier {
     ) {
         // Certify's IACA and CRL support must be fixed before enforcing this by default.
         if (options.strictMdlProfile) {
-            MdocVerificationHelper.verifyKeyUsage(dsCertificate)
-            MdocVerificationHelper.verifyExtendedKeyUsage(
+            MsoMdocVerificationHelper.verifyKeyUsage(dsCertificate)
+            MsoMdocVerificationHelper.verifyExtendedKeyUsage(
                 dsCertificate,
                 MDOC_DS_EKU,
                 ERROR_MESSAGE_INVALID_PHOTO_ID_DS_CERT_EKU,
             )
             // TODO: confirm against ISO/IEC TS 23220-4 that a Photo ID issuing_country must match
             //  the DS certificate C. This is an mDL rule (ISO 18013-5).
-            MdocVerificationHelper.verifyIssuingCountry(dsCertificate, items, PHOTO_ID_NAMESPACE)
+            MsoMdocVerificationHelper.verifyIssuingCountry(dsCertificate, items, PHOTO_ID_NAMESPACE)
         }
     }
 }

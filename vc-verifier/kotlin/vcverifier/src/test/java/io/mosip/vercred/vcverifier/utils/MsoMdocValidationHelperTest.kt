@@ -1,11 +1,11 @@
-package io.mosip.vercred.vcverifier.credentialverifier.validator
+package io.mosip.vercred.vcverifier.utils
 
 import co.nstant.`in`.cbor.model.Map
 import co.nstant.`in`.cbor.model.UnicodeString
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
 import io.mosip.vercred.vcverifier.exception.ValidationException
@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 import java.math.BigInteger
 
-class MdocValidationHelperTest {
+class MsoMdocValidationHelperTest {
 
     private fun item(identifier: String, value: UnicodeString) =
         DecodedIssuerSignedItem("org.example", BigInteger.ZERO, identifier, value)
@@ -32,7 +32,7 @@ class MdocValidationHelperTest {
     @Test
     fun `reports an issue_date that is neither a full-date nor a tdate`() {
         val exception = assertThrows(ValidationException::class.java) {
-            MdocValidationHelper.validateIssueDate(
+            MsoMdocValidationHelper.validateIssueDate(
                 msoWithValidFrom("2025-06-01T00:00:00Z"),
                 listOf(item(ISSUE_DATE, UnicodeString("2024-13-45"))),
             )
@@ -45,7 +45,7 @@ class MdocValidationHelperTest {
     fun `reports a missing or invalid validFrom`() {
         listOf(null, "not-a-date").forEach { validFrom ->
             val exception = assertThrows(ValidationException::class.java) {
-                MdocValidationHelper.validateIssueDate(
+                MsoMdocValidationHelper.validateIssueDate(
                     msoWithValidFrom(validFrom),
                     listOf(item(ISSUE_DATE, UnicodeString("2024-01-01"))),
                 )
@@ -56,6 +56,6 @@ class MdocValidationHelperTest {
 
     @Test
     fun `skips when issue_date is not disclosed`() {
-        assertDoesNotThrow { MdocValidationHelper.validateIssueDate(msoWithValidFrom(null), emptyList()) }
+        assertDoesNotThrow { MsoMdocValidationHelper.validateIssueDate(msoWithValidFrom(null), emptyList()) }
     }
 }

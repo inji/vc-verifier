@@ -18,10 +18,9 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_
 import io.mosip.vercred.vcverifier.constants.MdlConstants.MDL_NAMESPACE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
-import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUING_COUNTRY
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
 import io.mosip.vercred.vcverifier.exception.ValidationException
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
@@ -30,6 +29,7 @@ import org.threeten.bp.LocalDate
 import org.threeten.bp.Period
 import java.math.BigInteger
 import java.util.logging.Logger
+import io.mosip.vercred.vcverifier.utils.MsoMdocValidationHelper
 
 /**
  * mDL checks that run during validation, before the signature: ISO/IEC 18013-5 Table 5 / 7.2.4 /
@@ -115,7 +115,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
      *   [MDL_NAMESPACE] are checked.
      *
      * Mandatory presence is enforced only when every MSO digest for [MDL_NAMESPACE] was received
-     * (see [MdocValidationHelper.isNamespaceFullyDisclosed]), so selective disclosure keeps working.
+     * (see [MsoMdocValidationHelper.isNamespaceFullyDisclosed]), so selective disclosure keeps working.
      * The verifier cannot tell "hidden by the holder" from "never issued": an mDL from a
      * non-conformant issuer that left a mandatory element out of the MSO entirely still passes
      * whenever the holder hides at least one other element. This is not full coverage of the
@@ -128,7 +128,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
         val mdlItems = items.filter { it.namespace == MDL_NAMESPACE }
 
         // mandatory elements
-        if (MdocValidationHelper.isNamespaceFullyDisclosed(mdlItems, mso, MDL_NAMESPACE)) {
+        if (MsoMdocValidationHelper.isNamespaceFullyDisclosed(mdlItems, mso, MDL_NAMESPACE)) {
             val missing = MANDATORY_ELEMENTS - mdlItems.map { it.elementIdentifier }.toSet()
             if (missing.isNotEmpty()) {
                 logger.severe("Missing mandatory mDL elements: ${missing.sorted().joinToString()}")
@@ -153,7 +153,7 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
 
         // age consistency
         validateAgeConsistency(records, mso)
-        MdocValidationHelper.validateIssueDate(mso, mdlItems)
+        MsoMdocValidationHelper.validateIssueDate(mso, mdlItems)
     }
 
     override fun validate(
@@ -237,8 +237,8 @@ internal object MdlValidator : MsoMdocDocTypeValidator {
         val birthDate = records["birth_date"]?.let { parseFullDate(it) } ?: return
 
         val validityInfo = mso.getOrNull(VALIDITY_INFO) as? Map ?: return
-        val validFrom = MdocValidationHelper.utcDateOf(validityInfo.getOrNull(VALID_FROM)) ?: return
-        val signed = MdocValidationHelper.utcDateOf(validityInfo.getOrNull(SIGNED)) ?: validFrom
+        val validFrom = MsoMdocValidationHelper.utcDateOf(validityInfo.getOrNull(VALID_FROM)) ?: return
+        val signed = MsoMdocValidationHelper.utcDateOf(validityInfo.getOrNull(SIGNED)) ?: validFrom
         val earliest = if (signed.isBefore(validFrom)) signed else validFrom
         val latest = if (signed.isBefore(validFrom)) validFrom else signed
 

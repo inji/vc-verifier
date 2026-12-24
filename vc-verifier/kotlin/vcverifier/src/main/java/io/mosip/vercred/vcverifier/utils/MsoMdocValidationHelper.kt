@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.validator
+package io.mosip.vercred.vcverifier.utils
 
 import co.nstant.`in`.cbor.model.DataItem
 import co.nstant.`in`.cbor.model.Map
@@ -10,7 +10,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUE_DATE_FORMAT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_VALID_FROM_MSO
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.VALID_FROM
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUE_DATE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
@@ -23,7 +23,7 @@ import org.threeten.bp.ZoneOffset
 import java.math.BigInteger
 
 /** Validation checks shared by the docType validators (mDL, Photo ID). */
-internal object MdocValidationHelper {
+internal object MsoMdocValidationHelper {
 
     /**
      * issue_date must not be after the MSO validFrom (UTC date). issue_date may be a full-date or

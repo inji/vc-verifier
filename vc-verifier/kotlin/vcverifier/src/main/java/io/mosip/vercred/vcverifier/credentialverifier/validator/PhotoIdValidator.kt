@@ -11,10 +11,10 @@ import co.nstant.`in`.cbor.model.UnsignedInteger
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_PHOTO_ID_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_PHOTO_ID_ELEMENT_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_MISSING_PHOTO_ID_MANDATORY_ELEMENT
-import io.mosip.vercred.vcverifier.constants.MdocConstants.DATE_TAG
-import io.mosip.vercred.vcverifier.constants.MdocConstants.FULL_DATE_TAG
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUE_DATE
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUING_COUNTRY
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DATE_TAG
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.FULL_DATE_TAG
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUE_DATE
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.constants.PhotoIdConstants.PHOTO_ID_NAMESPACE
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.DecodedIssuerSignedItem
 import io.mosip.vercred.vcverifier.credentialverifier.types.msomdoc.MsoMdocVerificationOptions
@@ -23,6 +23,7 @@ import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.DateUtils
 import java.math.BigInteger
 import java.util.logging.Logger
+import io.mosip.vercred.vcverifier.utils.MsoMdocValidationHelper
 
 /**
  * Photo ID checks for namespace [PHOTO_ID_NAMESPACE], run during validation before the signature:
@@ -61,7 +62,7 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
     fun validate(items: List<DecodedIssuerSignedItem>, mso: Map) {
         val photoIdItems = items.filter { it.namespace == PHOTO_ID_NAMESPACE }
 
-        if (MdocValidationHelper.isNamespaceFullyDisclosed(photoIdItems, mso, PHOTO_ID_NAMESPACE)) {
+        if (MsoMdocValidationHelper.isNamespaceFullyDisclosed(photoIdItems, mso, PHOTO_ID_NAMESPACE)) {
             val missing = MANDATORY_ELEMENTS - photoIdItems.map { it.elementIdentifier }.toSet()
             if (missing.isNotEmpty()) {
                 logger.severe("Missing mandatory Photo ID elements: ${missing.sorted().joinToString()}")
@@ -74,7 +75,7 @@ internal object PhotoIdValidator : MsoMdocDocTypeValidator {
 
         photoIdItems.forEach { item -> validateElementType(item.elementIdentifier, item.elementValue) }
 
-        MdocValidationHelper.validateIssueDate(mso, photoIdItems)
+        MsoMdocValidationHelper.validateIssueDate(mso, photoIdItems)
     }
 
     override fun validate(

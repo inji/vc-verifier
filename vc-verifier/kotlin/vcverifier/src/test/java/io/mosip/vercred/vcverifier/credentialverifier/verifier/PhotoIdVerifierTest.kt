@@ -43,6 +43,7 @@ import java.math.BigInteger
 import java.security.cert.X509Certificate
 import java.time.Instant
 import javax.security.auth.x500.X500Principal
+import io.mosip.vercred.vcverifier.utils.MsoMdocVerificationHelper
 
 class PhotoIdVerifierTest {
 
@@ -321,7 +322,7 @@ class PhotoIdVerifierTest {
                 DecodedIssuerSignedItem(PHOTO_ID_NAMESPACE, BigInteger.ZERO, ISSUING_COUNTRY_ELEMENT, UnicodeString("IN")),
             )
             val exception = assertThrows(ValidationException::class.java) {
-                MdocVerificationHelper.verifyIssuingCountry(certificate, items, PHOTO_ID_NAMESPACE)
+                MsoMdocVerificationHelper.verifyIssuingCountry(certificate, items, PHOTO_ID_NAMESPACE)
             }
             assertEquals(ERROR_CODE_INVALID_DS_CERT_SUBJECT, exception.errorCode)
         }

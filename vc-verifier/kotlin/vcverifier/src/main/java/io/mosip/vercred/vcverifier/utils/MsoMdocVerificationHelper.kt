@@ -1,4 +1,4 @@
-package io.mosip.vercred.vcverifier.credentialverifier.verifier
+package io.mosip.vercred.vcverifier.utils
 
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DS_CERT_EKU
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_CODE_INVALID_DS_CERT_KEY_USAGE
@@ -7,7 +7,7 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DS_CERT_KEY_USAGE
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_DS_CERT_SUBJECT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_INVALID_ISSUING_COUNTRY
-import io.mosip.vercred.vcverifier.constants.MdocConstants.ISSUING_COUNTRY
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.ISSUING_COUNTRY
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.EXTENDED_KEY_USAGE_OID
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.KEY_USAGE_DIGITAL_SIGNATURE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.KEY_USAGE_OID
@@ -24,9 +24,9 @@ import java.util.logging.Logger
 import javax.security.auth.x500.X500Principal
 
 /** DS certificate and issuer checks shared by the docType verifiers (mDL, Photo ID). */
-internal object MdocVerificationHelper {
+internal object MsoMdocVerificationHelper {
 
-    private val logger = Logger.getLogger(MdocVerificationHelper::class.java.name)
+    private val logger = Logger.getLogger(MsoMdocVerificationHelper::class.java.name)
 
     /** KeyUsage must be critical and include digitalSignature. */
     fun verifyKeyUsage(dsCertificate: X509Certificate) {
