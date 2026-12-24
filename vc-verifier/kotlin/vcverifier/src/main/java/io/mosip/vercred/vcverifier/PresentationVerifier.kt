@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.Curve
 import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.JWK
 import com.nimbusds.jose.jwk.OctetKeyPair
+import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.util.Base64URL
 import foundation.identity.jsonld.JsonLDObject
 import info.weboftrust.ldsignatures.LdProof
@@ -27,6 +28,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ES256K_
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ES256_PROOF_TYPE_2019
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.FAILED_TO_DECODE
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.JSON_WEB_PROOF_TYPE_2020
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_ALGORITHM
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_MULTICODEC_FIRST
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_MULTICODEC_SECOND
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.RSA_PROOF_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.SUBJECT_ID_MISSING_MSG
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.UNSUPPORTED_KEY_TYPE
 import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.VERIFIABLE_CREDENTIAL_MISSING_MSG
@@ -59,11 +64,16 @@ import io.mosip.vercred.vcverifier.signature.impl.ED25519SignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Base64Decoder
 import io.mosip.vercred.vcverifier.signature.impl.ES256KSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.signature.impl.ES256SignatureVerifierImpl
+import io.mosip.vercred.vcverifier.signature.impl.PS256SignatureVerifierImpl
+import io.mosip.vercred.vcverifier.signature.impl.RS256SignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.Util
 import io.mosip.vercred.vcverifier.utils.asIterable
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.KeyFactory
+import java.security.interfaces.RSAPublicKey
 import java.security.spec.InvalidKeySpecException
+import java.security.spec.X509EncodedKeySpec
 import java.util.logging.Logger
 
 private const val MULTIBASE_KEY_SIZE = 34
@@ -340,8 +350,6 @@ class PresentationVerifier {
         }
     }
 
-    //TODO when DidKeyPublicKeyResolver/DidJwkPublicKeyResolver is extended to support RSA, generic EC, OKP
-    // along with current Ed25519, P-256 below code should be replaced with DidKeyPublicKeyResolver / DidJwkPublicKeyResolver
     private fun extractPublicKeyJson(input: String): JSONObject? {
         return when {
             input.startsWith("did:jwk:") -> {
@@ -400,6 +408,17 @@ class PresentationVerifier {
                                     .toJSONObject()
                             )
                         }
+                        isRsaKeyType(decodedKey) -> {
+                            val rsaPublicKey = KeyFactory.getInstance(RSA_ALGORITHM)
+                                .generatePublic(
+                                    X509EncodedKeySpec(decodedKey.copyOfRange(2, decodedKey.size))
+                                ) as RSAPublicKey
+                            JSONObject(
+                                RSAKey.Builder(rsaPublicKey)
+                                    .build()
+                                    .toJSONObject()
+                            )
+                        }
                         else -> {
                             throw HolderBindingException(
                                 UNSUPPORTED_KEY_TYPE.format(decodedKey),
@@ -432,7 +451,7 @@ class PresentationVerifier {
             JwkParams.KEY_TYPE_OKP -> publicKeyJson1.optString(JwkParams.CRV) == publicKeyJson2.optString(JwkParams.CRV) &&
                     publicKeyJson1.optString(JwkParams.X) == publicKeyJson2.optString(JwkParams.X)
 
-            // Only reachable via did:jwk; did:key RSA is not supported
+            // Only reachable via did:jwk;
             JwkParams.KEY_TYPE_RSA -> publicKeyJson1.optString(JwkParams.N) == publicKeyJson2.optString(JwkParams.N) &&
                     publicKeyJson1.optString(JwkParams.E) == publicKeyJson2.optString(JwkParams.E)
 
@@ -445,6 +464,11 @@ class PresentationVerifier {
 
     private fun isP256KeyType(decodedKey: ByteArray) =
         decodedKey[0] == P256_KEY_PREFIX_FIRST && decodedKey[1] == P256_KEY_PREFIX_SECOND
+
+    private fun isRsaKeyType(decodedKey: ByteArray) =
+        decodedKey.size > 2 &&
+                decodedKey[0] == RSA_MULTICODEC_FIRST &&
+                decodedKey[1] == RSA_MULTICODEC_SECOND
 
     private fun verifyDataIntegrityPresentationProof(presentation: String): Boolean {
         return DataIntegrityProofVerifier.verify(
@@ -527,9 +551,35 @@ class PresentationVerifier {
                 )
             }
 
+            ldProof.type == RSA_PROOF_TYPE && !ldProof.jws.isNullOrEmpty() -> {
+                val jws = JWSObject.parse(ldProof.jws)
+                val actualData = JWSUtil.getJwsSigningInput(jws.header, canonicalHashBytes)
+                if (jws.header.algorithm != JWSAlgorithm.RS256 && jws.header.algorithm != JWSAlgorithm.PS256) {
+                    throw SignatureNotSupportedException("Unsupported JWS algorithm")
+                }
+                when (jws.header.algorithm) {
+                    JWSAlgorithm.RS256 -> RS256SignatureVerifierImpl().verify(
+                        publicKey,
+                        actualData,
+                        jws.signature.decode()
+                    )
+                    JWSAlgorithm.PS256 -> PS256SignatureVerifierImpl().verify(
+                        publicKey,
+                        actualData,
+                        jws.signature.decode()
+                    )
+                    else -> false
+                }
+            }
+
             ldProof.type == JSON_WEB_PROOF_TYPE_2020 && !ldProof.jws.isNullOrEmpty() -> {
                 val jws = JWSObject.parse(ldProof.jws)
-                if (jws.header.algorithm != JWSAlgorithm.EdDSA && jws.header.algorithm != JWSAlgorithm.ES256K && jws.header.algorithm != JWSAlgorithm.ES256) {
+                if (jws.header.algorithm != JWSAlgorithm.EdDSA &&
+                    jws.header.algorithm != JWSAlgorithm.ES256K &&
+                    jws.header.algorithm != JWSAlgorithm.ES256 &&
+                    jws.header.algorithm != JWSAlgorithm.RS256 &&
+                    jws.header.algorithm != JWSAlgorithm.PS256
+                ) {
                     throw SignatureNotSupportedException("Unsupported JWS algorithm")
                 }
 
@@ -553,6 +603,20 @@ class PresentationVerifier {
                     }
                     JWSAlgorithm.ES256 -> {
                         ES256SignatureVerifierImpl().verify(
+                            publicKey,
+                            actualData,
+                            jws.signature.decode()
+                        )
+                    }
+                    JWSAlgorithm.RS256 -> {
+                        RS256SignatureVerifierImpl().verify(
+                            publicKey,
+                            actualData,
+                            jws.signature.decode()
+                        )
+                    }
+                    JWSAlgorithm.PS256 -> {
+                        PS256SignatureVerifierImpl().verify(
                             publicKey,
                             actualData,
                             jws.signature.decode()
