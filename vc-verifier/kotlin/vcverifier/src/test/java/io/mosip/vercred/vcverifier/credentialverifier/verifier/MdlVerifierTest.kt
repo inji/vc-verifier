@@ -265,6 +265,24 @@ class MdlVerifierTest {
         }
 
         @Test
+        fun `should read C and ST from a multi-valued RDN whatever their order`() {
+            listOf("O=vc-verifier test,C=IN+ST=KA", "O=vc-verifier test,ST=KA+C=IN").forEach { subject ->
+                val certificate = factory.generateCertificate(subject = subject)
+                val matching = factory.create(
+                    certificate = certificate,
+                    records = factory.recordsWith("issuing_jurisdiction", UnicodeString("KA")),
+                )
+                assertTrue(MsoMdocVerifier().verify(matching), subject)
+
+                val mismatching = factory.create(
+                    certificate = certificate,
+                    records = factory.recordsWith("issuing_jurisdiction", UnicodeString("XX")),
+                )
+                assertVerifyFails(ERROR_CODE_INVALID_ISSUING_JURISDICTION, MsoMdocVerifier(), mismatching)
+            }
+        }
+
+        @Test
         fun `should fail with a certificate error when the subject is unreadable`() {
             val principal = io.mockk.mockk<javax.security.auth.x500.X500Principal>()
             every { principal.encoded } returns byteArrayOf(0x01, 0x02)

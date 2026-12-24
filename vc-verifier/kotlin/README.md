@@ -120,13 +120,20 @@ refer to the implementation classes for complete rules.
 * **mDL field checks (`MdlValidator`)**, before the signature: mandatory elements, element types,
   `driving_privileges`, printable Latin-1 text (no control characters), age claims,
   `issue_date` not after `validFrom`
+* **Photo ID field checks (`PhotoIdValidator`)**, before the signature, for docType
+  `org.iso.23220.photoid.1`: the 9 mandatory elements (when the namespace is fully shared), element
+  types, and `issue_date` not after `validFrom`. Mandatory-element and type failures use
+  `ERR_INVALID_PHOTO_ID_ELEMENT`; an issue date after `validFrom` uses `ERR_INVALID_ISSUE_DATE`
 * Field access uses a CBOR helper operator `DataItem["validFrom"]`
 * Exceptions thrown for any date inconsistencies
 * **Validation class:** `MsoMdocValidator`
 * **Verification (`MsoMdocVerifier`)** adds ISO 18013-5 checks: COSE `alg`, DS cert validity,
   MSO `signed` within DS validity, the COSE signature and IssuerSignedItemBytes digests (tag-24
   records, selective disclosure allowed). Then **`MdlVerifier`**: mDL EKU `1.0.18013.5.1.2` /
-  critical KeyUsage `digitalSignature`, `issuing_country` / optional `issuing_jurisdiction` vs the DS certificate
+  critical KeyUsage `digitalSignature` (strict profile only), `issuing_country` / optional
+  `issuing_jurisdiction` vs the DS certificate. For a Photo ID, **`PhotoIdVerifier`** (strict
+  profile only): EKU `1.0.23220.4.1.2` / critical KeyUsage `digitalSignature`, and
+  `issuing_country` vs the DS certificate `C`
 * For shapes B and C the outer `docType` is read from where `issuerSigned` was taken (`documents[0]`
   for shape C) and must match the MSO `docType`
 * A COSE signature failure returns `false` with `ERR_SIGNATURE_VERIFICATION_FAILED`, and a missing or
@@ -462,8 +469,12 @@ fun verify(
       `MSO_MDOC`,
       `CWT_VC`,
       `JWT_VC_JSON`
-    * `mdocStrictProfile`: `mso_mdoc` only. `false` skips the mDL DS certificate KeyUsage/EKU check
-      and the mDL element type checks; every other check still runs. Defaults to `false`
+    * `mdocStrictProfile`: `mso_mdoc` only. `false` skips the DS certificate KeyUsage/EKU check for
+      the mDL and the Photo ID and, for the Photo ID only, the `issuing_country` vs certificate `C`
+      match. Element type checks and every other check always run. Defaults to `false`.
+      **Behaviour change:** mDLs with wrongly typed elements (for example a text `portrait`) now
+      fail with `ERR_INVALID_MDL_ELEMENT` by default; before, they passed unless
+      `mdocStrictProfile = true`
 * **Returns:** `VerificationResult` with:
     * `verificationStatus`: `true` if valid; otherwise `false`
     * `verificationMessage`: details of validation/syntax errors
@@ -1022,10 +1033,10 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 | digestAlgorithm                       | ERR_INVALID_DIGEST_ALGORITHM    |
 | MSO / issuerAuth payload              | ERR_INVALID_MSO                 |
 | DS certificate validity               | ERR_INVALID_X5C_CERT_VALIDITY    |
-| DS certificate EKU                    | ERR_INVALID_DS_CERT_EKU         |
+| DS certificate EKU (mDL or Photo ID)  | ERR_INVALID_DS_CERT_EKU         |
 | DS certificate KeyUsage               | ERR_INVALID_DS_CERT_KEY_USAGE   |
 | MSO signed outside DS cert            | ERR_INVALID_SIGNED_OUTSIDE_DS_CERT |
-| issuing_country                       | ERR_INVALID_ISSUING_COUNTRY     |
+| issuing_country (mDL, or Photo ID in strict mode) | ERR_INVALID_ISSUING_COUNTRY |
 | issuing_jurisdiction                  | ERR_INVALID_ISSUING_JURISDICTION |
 | valueDigests structure (not ISO layout) | ERR_INVALID_MSO               |
 | nameSpaces bytes unavailable           | ERR_INVALID_VALUE_DIGESTS       |
@@ -1041,6 +1052,7 @@ For other unknown exceptions, error code will be `ERR_GENERIC`
 | digestID ≥ 2^31 or missing            | ERR_INVALID_DIGEST_ID           |
 | salt (`random`) &lt; 16 bytes           | ERR_INVALID_DIGEST_SALT         |
 | mDL field type/structure/mandatory/age | ERR_INVALID_MDL_ELEMENT        |
+| Photo ID mandatory element / element type | ERR_INVALID_PHOTO_ID_ELEMENT |
 | issue_date after validFrom (UTC date) / invalid date | ERR_INVALID_ISSUE_DATE |
 | COSE signature invalid                 | ERR_SIGNATURE_VERIFICATION_FAILED |
 | outer docType missing or mismatched (shapes B, C) | ERR_INVALID_DOC_TYPE  |

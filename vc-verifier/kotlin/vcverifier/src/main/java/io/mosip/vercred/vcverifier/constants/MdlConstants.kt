@@ -10,7 +10,5 @@ internal object MdlConstants {
     /** ISO 18013-5 Table B.3: extended key usage of an mDL Document Signer certificate. */
     const val MDL_DS_EKU = "1.0.18013.5.1.2"
 
-    const val ISSUING_COUNTRY = "issuing_country"
     const val ISSUING_JURISDICTION = "issuing_jurisdiction"
-    const val ISSUE_DATE = "issue_date"
 }

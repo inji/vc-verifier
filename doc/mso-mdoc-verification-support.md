@@ -1,7 +1,7 @@
-# mso_mdoc (mDL) verification
+# mso_mdoc (mDL and Photo ID) verification
 
-vc-verifier checks issuer-signed `mso_mdoc` credentials (ISO/IEC 18013-5) given as
-base64url CBOR. Base45 (QR transport) is not accepted.
+vc-verifier checks issuer-signed `mso_mdoc` credentials (ISO/IEC 18013-5 mDL and ISO/IEC 23220
+Photo ID) given as base64url CBOR. Base45 (QR transport) is not accepted.
 
 ## Accepted shapes
 
@@ -54,9 +54,21 @@ protected header.
 | Text elements | Printable Latin-1 (no control characters), at most 150 characters | |
 | Age claims | Agree with `birth_date` at `signed` or `validFrom` | |
 | `issue_date` | Not after the UTC date of `validFrom` | |
-| Element types | ISO Table 5 | Yes |
+| Element types | ISO Table 5 | |
 | DS certificate profile | Critical KeyUsage `digitalSignature` and EKU `1.0.18013.5.1.2` | Yes |
 | Issuer | `issuing_country` = certificate `C`; `issuing_jurisdiction` = `ST` when both exist | |
+
+**Photo ID only** (`docType` = `org.iso.23220.photoid.1`, namespace `org.iso.23220.1`)
+
+| Check | Rule | Strict only |
+|---|---|---|
+| Mandatory elements | All 9 present (`family_name`, `given_name`, `birth_date`, `portrait`, `issue_date`, `expiry_date`, `issuing_authority`, `issuing_country`, `age_over_18`), when the whole Photo ID namespace is shared. Error `ERR_INVALID_PHOTO_ID_ELEMENT` | |
+| Element types | `family_name`, `given_name`, `issuing_authority`, `issuing_country`: text. `birth_date`: full-date (tag 1004) or a map with `birth_date` and an optional `approximate_mask` (8-character binary string containing only `0` and `1`) and no other keys. `issue_date`, `expiry_date`: full-date (tag 1004). `portrait`: JPEG, JPEG 2000 codestream or JP2 container bytes. `sex`: 0, 1 or 2. `age_in_years`, `age_birth_year`: unsigned integer. `age_over_NN`: boolean. `portrait_capture_date`: tdate (tag 0, RFC 3339, time offset and fractional seconds allowed). Error `ERR_INVALID_PHOTO_ID_ELEMENT` | |
+| `issue_date` | Not after the UTC date of `validFrom` | |
+| DS certificate profile | Critical KeyUsage `digitalSignature` and EKU `1.0.23220.4.1.2` (still to be confirmed against ISO/IEC TS 23220-4) | Yes |
+| Issuer | `issuing_country` = certificate `C` (still to be confirmed against ISO/IEC TS 23220-4) | Yes |
+
+The Photo ID does not get the mDL age checks against `birth_date`.
 
 ## Result
 
@@ -73,9 +85,14 @@ Time comparisons against "now" allow 3 seconds of clock difference.
 
 ## Strict mode
 
-`CredentialsVerifier.verify(..., mdocStrictProfile = true)` turns on the two checks
-marked "Strict only" above. Everything else always runs. The flag defaults to `false` and
-is temporary, until Inji Certify issues conformant mDLs.
+`CredentialsVerifier.verify(..., mdocStrictProfile = true)` turns on the checks marked
+"Strict only" above: the DS certificate KeyUsage/EKU check for the mDL and the Photo ID, and the
+`issuing_country` match for the Photo ID only. Everything else always runs, including element
+types. The flag defaults to `false` and is temporary, until Inji Certify issues DS certificates
+with the required KeyUsage/EKU.
+
+Element types are no longer relaxed by default. An mDL with a wrongly typed element (for example a
+text `portrait`) now fails with `ERR_INVALID_MDL_ELEMENT`, with or without the flag.
 
 ## Not checked
 
@@ -83,4 +100,4 @@ is temporary, until Inji Certify issues conformant mDLs.
 - ES384, ES512, EdDSA
 - Device authentication (holder binding): done for presentations, see
   [mso-mdoc-presentation-verification-support.md](mso-mdoc-presentation-verification-support.md)
-- Field rules for docTypes other than mDL
+- Field rules for docTypes other than mDL and Photo ID

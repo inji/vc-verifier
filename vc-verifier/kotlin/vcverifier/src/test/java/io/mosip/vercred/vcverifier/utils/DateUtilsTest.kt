@@ -145,6 +145,14 @@ class DateUtilsTest {
     }
 
     @Test
+    fun `isRfc3339DateTime accepts fractions longer than nine digits and still requires a zone`() {
+        assertTrue(DateUtils.isRfc3339DateTime("2024-01-01T10:00:00.1234567890Z"))
+        assertTrue(DateUtils.isRfc3339DateTime("2024-01-01T10:00:00.5+05:30"))
+        assertFalse(DateUtils.isRfc3339DateTime("2024-01-01T10:00:00.1234567890"))
+        assertFalse(DateUtils.isRfc3339DateTime("2024-13-01T10:00:00.1234567890Z"))
+    }
+
+    @Test
     fun `isIsoFullDate accepts YYYY-MM-DD only`() {
         assertTrue(DateUtils.isIsoFullDate("2024-06-15"))
         assertFalse(DateUtils.isIsoFullDate("2024-06-15T00:00:00Z"))
