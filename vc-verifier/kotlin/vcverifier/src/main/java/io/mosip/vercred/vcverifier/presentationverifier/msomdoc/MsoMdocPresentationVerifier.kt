@@ -72,7 +72,7 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
 
     fun verify(deviceResponse: String, sessionTranscript: Array): PresentationVerificationResultV2 {
         // 1-5. the DeviceResponse and its one document
-        val document = readDocument(deviceResponse).getOrElse { exception ->
+        val document = readAndValidateDocument(deviceResponse).getOrElse { exception ->
             return invalidDeviceResponseResult(exception)
         }
         val vc = Base64Encoder().encodeToBase64Url(document.issuerSignedBytes)
@@ -123,8 +123,8 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         return PresentationResultWithCredentialStatusV2(result.proofVerificationResult, vcResults)
     }
 
-    /** Steps 1-5; a [ValidationException] is returned as the failure, any other exception is thrown. */
-    private fun readDocument(deviceResponse: String): Result<ReceivedDocument> = try {
+    /** Steps 1-5. Any exception is returned as the failure, so none reaches the caller. */
+    private fun readAndValidateDocument(deviceResponse: String): Result<ReceivedDocument> = try {
         val response = parser.parse(deviceResponse)         // 1. base64url -> CBOR
         validateVersion(response)                           // 2. version = 1.x
         validateStatus(response)                            // 3. status = 0
@@ -132,8 +132,8 @@ internal class MsoMdocPresentationVerifier(private val mdocStrictProfile: Boolea
         val document = parser.readDocument(response)        //    docType, issuerSigned, deviceSigned
         validateIssuerSignedKeys(document)                  // 5. issuerSigned = { ? nameSpaces, issuerAuth }
         Result.success(document)
-    } catch (exception: ValidationException) {
-        logger.warning("DeviceResponse rejected: ${exception.errorMessage}")
+    } catch (exception: Exception) {
+        logger.warning("DeviceResponse rejected: ${exception.message}")
         Result.failure(exception)
     }
 

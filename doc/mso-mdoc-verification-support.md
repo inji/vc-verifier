@@ -19,7 +19,10 @@ its decoded value could differ from the bytes that were hashed.
 
 The CBOR is checked before it is decoded: nesting deeper than 64 levels (arrays, maps, tags and
 indefinite-length strings each count as one level), or a length beyond the data, is rejected. The
-credential then fails with `ERR_GENERIC` instead of exhausting memory or the stack.
+credential then returns a failed result instead of exhausting memory or the stack. The error code
+depends on where the problem is: usually `ERR_GENERIC`, but `ERR_INVALID_ISSUER_SIGNED_ITEM` for a
+field, `ERR_INVALID_MSO` for the `issuerAuth` payload, and `ERR_INVALID_PROTECTED_HEADER` for the
+protected header.
 
 ## Checks
 
