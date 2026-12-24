@@ -38,14 +38,14 @@ import java.math.BigInteger
 class PhotoIdValidatorTest {
 
     @Test
-    fun `registers Photo ID validator and verifier by docType`() {
+    fun `should register Photo ID validator and verifier by docType`() {
         val mso = msoWithDocType(PHOTO_ID_DOCTYPE)
         assertSame(PhotoIdValidator, MsoMdocDocTypes.validatorFor(mso))
         assertSame(PhotoIdVerifier, MsoMdocDocTypes.verifierFor(mso))
     }
 
     @Test
-    fun `an mDL does not get the Photo ID checks and a Photo ID does not get the mDL checks`() {
+    fun `should not run the Photo ID checks on an mDL or the mDL checks on a Photo ID`() {
         val mdlMso = msoWithDocType(MDL_DOCTYPE)
         assertSame(MdlValidator, MsoMdocDocTypes.validatorFor(mdlMso))
         assertSame(MdlVerifier, MsoMdocDocTypes.verifierFor(mdlMso))
@@ -58,7 +58,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `ignores elements of the mDL namespace`() {
+    fun `should ignore elements of the mDL namespace`() {
         val items = listOf(
             DecodedIssuerSignedItem(MDL_NAMESPACE, BigInteger.ZERO, "portrait", UnicodeString("text")),
             DecodedIssuerSignedItem(MDL_NAMESPACE, BigInteger.ONE, "issue_date", UnicodeString("not a date")),
@@ -69,7 +69,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `ignores elements of other namespaces`() {
+    fun `should ignore elements of other namespaces`() {
         val item = DecodedIssuerSignedItem("org.example", BigInteger.ZERO, "portrait", UnicodeString("text"))
         assertDoesNotThrow {
             PhotoIdValidator.validate(listOf(item), msoWithDigests(listOf(BigInteger.ZERO, BigInteger.ONE)))
@@ -77,7 +77,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `accepts Photo ID types and tagged dates`() {
+    fun `should accept Photo ID types and tagged dates`() {
         assertDoesNotThrow {
             validate(
                 "family_name" to UnicodeString("Doe"),
@@ -98,7 +98,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `does not check age claims against birth_date`() {
+    fun `should not check age claims against birth_date`() {
         assertDoesNotThrow {
             validate(
                 "birth_date" to fullDate("2020-01-01"),
@@ -111,7 +111,7 @@ class PhotoIdValidatorTest {
     // ---- element types always run, in any strict mode ----
 
     @Test
-    fun `rejects invalid value types`() {
+    fun `should reject invalid value types`() {
         val invalidElements = listOf(
             "issue_date" to UnicodeString("2024-01-01"),
             "issue_date" to tdate("2024-01-01T00:00:00Z"),
@@ -134,7 +134,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `rejects a wrongly typed element whatever the strict profile`() {
+    fun `should reject a wrongly typed element whatever the strict profile`() {
         val item = DecodedIssuerSignedItem(PHOTO_ID_NAMESPACE, BigInteger.ZERO, "portrait", UnicodeString("abc"))
         val mso = msoWithDigests(listOf(BigInteger.ZERO, BigInteger.ONE))
         val validator = MsoMdocDocTypes.validatorFor(msoWithDocType(PHOTO_ID_DOCTYPE))!!
@@ -148,14 +148,14 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `rejects a date-time issue_date`() {
+    fun `should reject a date-time issue_date`() {
         val exception = invalid { validate("issue_date" to tdate("2024-01-01T00:00:00Z")) }
         assertEquals(ERROR_CODE_INVALID_PHOTO_ID_ELEMENT, exception.errorCode)
     }
 
     @ParameterizedTest
     @ValueSource(strings = ["family_name", "given_name", "issuing_authority", "issuing_country"])
-    fun `rejects non-text values for the text elements`(identifier: String) {
+    fun `should reject non-text values for the text elements`(identifier: String) {
         val nonText = listOf<DataItem>(
             ByteString(byteArrayOf(1, 2)),
             UnsignedInteger(5),
@@ -171,7 +171,7 @@ class PhotoIdValidatorTest {
     // ---- portrait ----
 
     @Test
-    fun `accepts a JPEG, a JPEG 2000 codestream and a JP2 container portrait`() {
+    fun `should accept a JPEG, a JPEG 2000 codestream and a JP2 container portrait`() {
         listOf(PhotoIdPortraits.JPEG, PhotoIdPortraits.JPEG2000_CODESTREAM, PhotoIdPortraits.JPEG2000_CONTAINER)
             .forEach { bytes ->
                 assertDoesNotThrow { validate("portrait" to ByteString(bytes)) }
@@ -179,7 +179,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `rejects a portrait that is not a JPEG or JPEG 2000 image`() {
+    fun `should reject a portrait that is not a JPEG or JPEG 2000 image`() {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
         val truncatedJp2 = PhotoIdPortraits.JPEG2000_CONTAINER.copyOf(6)
         val truncatedCodestream = PhotoIdPortraits.JPEG2000_CODESTREAM.copyOf(3)
@@ -192,14 +192,14 @@ class PhotoIdValidatorTest {
     // ---- sex ----
 
     @Test
-    fun `accepts sex codes 0, 1 and 2`() {
+    fun `should accept sex codes 0, 1 and 2`() {
         listOf(0L, 1L, 2L).forEach { code ->
             assertDoesNotThrow { validate("sex" to UnsignedInteger(code)) }
         }
     }
 
     @Test
-    fun `rejects sex as text or as an unknown code`() {
+    fun `should reject sex as text or as an unknown code`() {
         listOf<DataItem>(UnicodeString("1"), UnicodeString("female"), UnsignedInteger(3), UnsignedInteger(8), UnsignedInteger(9))
             .forEach { value ->
                 val exception = invalid { validate("sex" to value) }
@@ -210,13 +210,13 @@ class PhotoIdValidatorTest {
     // ---- birth_date ----
 
     @Test
-    fun `accepts approximate birth date with a valid mask`() {
+    fun `should accept approximate birth date with a valid mask`() {
         assertDoesNotThrow { validate("birth_date" to birthDateMap(mask = "00001111")) }
         assertDoesNotThrow { validate("birth_date" to birthDateMap(mask = null)) }
     }
 
     @Test
-    fun `rejects invalid birth_date maps`() {
+    fun `should reject invalid birth_date maps`() {
         val withExtraKey = birthDateMap(mask = "00001111").apply {
             put(UnicodeString("place"), UnicodeString("Pune"))
         }
@@ -239,28 +239,28 @@ class PhotoIdValidatorTest {
     // ---- portrait_capture_date (tdate) ----
 
     @Test
-    fun `accepts a tdate with Z`() {
+    fun `should accept a tdate with Z`() {
         assertDoesNotThrow { validate("portrait_capture_date" to tdate("2024-01-01T10:00:00Z")) }
     }
 
     @Test
-    fun `accepts a tdate with a time offset`() {
+    fun `should accept a tdate with a time offset`() {
         assertDoesNotThrow { validate("portrait_capture_date" to tdate("2024-01-01T10:00:00+05:30")) }
         assertDoesNotThrow { validate("portrait_capture_date" to tdate("2024-01-01T10:00:00-08:00")) }
     }
 
     @Test
-    fun `accepts a tdate with fractional seconds`() {
+    fun `should accept a tdate with fractional seconds`() {
         assertDoesNotThrow { validate("portrait_capture_date" to tdate("2024-01-01T10:00:00.123Z")) }
     }
 
     @Test
-    fun `accepts a tdate with fractional seconds and a time offset`() {
+    fun `should accept a tdate with fractional seconds and a time offset`() {
         assertDoesNotThrow { validate("portrait_capture_date" to tdate("2024-01-01T10:00:00.5+05:30")) }
     }
 
     @Test
-    fun `rejects a portrait_capture_date that is not a tagged RFC 3339 date-time`() {
+    fun `should reject a portrait_capture_date that is not a tagged RFC 3339 date-time`() {
         val badValues = listOf(
             "untagged" to UnicodeString("2024-01-01T10:00:00Z"),
             "no zone" to tdate("2024-01-01T10:00:00"),
@@ -284,7 +284,7 @@ class PhotoIdValidatorTest {
             "expiry_date", "issuing_authority", "issuing_country", "age_over_18",
         ],
     )
-    fun `rejects a fully disclosed namespace when a mandatory element is missing`(missingElement: String) {
+    fun `should reject a fully disclosed namespace when a mandatory element is missing`(missingElement: String) {
         val elements = mandatoryElements().filterNot { it.first == missingElement }
         val exception = invalid {
             validateWithOptions(
@@ -297,7 +297,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `mandatory elements are enforced only for a fully disclosed namespace`() {
+    fun `should enforce mandatory elements only for a fully disclosed namespace`() {
         assertDoesNotThrow {
             validateWithOptions(
                 elements = listOf(mandatoryElements().first()),
@@ -376,7 +376,7 @@ class PhotoIdValidatorTest {
     }
 
     @Test
-    fun `rejects an issue_date after validFrom`() {
+    fun `should reject an issue_date after validFrom`() {
         val exception = invalid {
             validateWithOptions(
                 validFrom = "2024-01-01T00:00:00Z",

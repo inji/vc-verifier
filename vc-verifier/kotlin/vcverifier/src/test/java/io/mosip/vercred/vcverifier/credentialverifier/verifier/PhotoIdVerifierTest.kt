@@ -230,7 +230,7 @@ class PhotoIdVerifierTest {
         }
 
         @Test
-        fun `the Photo ID and the mDL EKU messages differ and name their document`() {
+        fun `should use different EKU messages for the Photo ID and the mDL, each naming its document`() {
             assertNotEquals(ERROR_MESSAGE_INVALID_DS_CERT_EKU, ERROR_MESSAGE_INVALID_PHOTO_ID_DS_CERT_EKU)
             assertTrue(ERROR_MESSAGE_INVALID_PHOTO_ID_DS_CERT_EKU.contains("Photo ID"))
             assertTrue(ERROR_MESSAGE_INVALID_DS_CERT_EKU.contains("mDL"))
@@ -275,7 +275,7 @@ class PhotoIdVerifierTest {
         }
 
         @Test
-        fun `a mismatch passes with strict off and fails with strict on`() {
+        fun `should pass a mismatch with strict off and fail it with strict on`() {
             val credential = credentialWithCountry("US")
             assertTrue(MsoMdocVerifier(relaxed).verify(credential))
             assertVerifyFails(ERROR_CODE_INVALID_ISSUING_COUNTRY, strict, credential)
@@ -333,7 +333,7 @@ class PhotoIdVerifierTest {
         private val photoIdOnlyCertificate = photoIdCertificate()
 
         @Test
-        fun `an mDL signed with a Photo ID EKU certificate fails the mDL EKU check`() {
+        fun `should fail the mDL EKU check for an mDL signed with a Photo ID EKU certificate`() {
             val credential = factory.create(certificate = photoIdOnlyCertificate)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_EKU,
@@ -344,7 +344,7 @@ class PhotoIdVerifierTest {
         }
 
         @Test
-        fun `an mDL is not held to the Photo ID rules`() {
+        fun `should not hold an mDL to the Photo ID rules`() {
             // A Photo ID element of the wrong type, carried inside an mDL, is not checked.
             val credential = factory.create(
                 extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to listOf("portrait" to UnicodeString("not an image"))),
@@ -356,7 +356,7 @@ class PhotoIdVerifierTest {
         }
 
         @Test
-        fun `a Photo ID signed with the mDL EKU certificate fails the Photo ID EKU check`() {
+        fun `should fail the Photo ID EKU check for a Photo ID signed with the mDL EKU certificate`() {
             val certificate = photoIdCertificate(ekuOid = MdlEdgeCaseTestDataGenerator.MDL_DS_EKU)
             assertVerifyFails(
                 ERROR_CODE_INVALID_DS_CERT_EKU,
@@ -367,13 +367,16 @@ class PhotoIdVerifierTest {
         }
 
         @Test
-        fun `a Photo ID is not held to the mDL rules`() {
+        fun `should not hold a Photo ID to the mDL rules`() {
+            val now = Instant.now()
             // An mDL element of the wrong type, carried inside a Photo ID, is not checked.
             val credential = factory.create(
+                now = now,
+                validFrom = now,
                 topLevelDocType = PHOTO_ID_DOCTYPE,
                 msoDocType = PHOTO_ID_DOCTYPE,
                 records = listOf("portrait" to UnicodeString("not an image")),
-                extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to photoIdMandatoryRecords()),
+                extraNamespaces = mapOf(PHOTO_ID_NAMESPACE to photoIdMandatoryRecords(now)),
                 certificate = photoIdCertificate(),
             )
             listOf(strict, relaxed).forEach { options ->

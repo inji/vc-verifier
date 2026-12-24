@@ -30,7 +30,7 @@ class MsoMdocValidationHelperTest {
     }
 
     @Test
-    fun `reports an issue_date that is neither a full-date nor a tdate`() {
+    fun `validateIssueDate reports an issue_date that is neither a full-date nor a tdate`() {
         val exception = assertThrows(ValidationException::class.java) {
             MsoMdocValidationHelper.validateIssueDate(
                 msoWithValidFrom("2025-06-01T00:00:00Z"),
@@ -42,7 +42,7 @@ class MsoMdocValidationHelperTest {
     }
 
     @Test
-    fun `reports a missing or invalid validFrom`() {
+    fun `validateIssueDate reports a missing or invalid validFrom`() {
         listOf(null, "not-a-date").forEach { validFrom ->
             val exception = assertThrows(ValidationException::class.java) {
                 MsoMdocValidationHelper.validateIssueDate(
@@ -55,7 +55,7 @@ class MsoMdocValidationHelperTest {
     }
 
     @Test
-    fun `skips when issue_date is not disclosed`() {
+    fun `validateIssueDate skips when issue_date is not disclosed`() {
         assertDoesNotThrow { MsoMdocValidationHelper.validateIssueDate(msoWithValidFrom(null), emptyList()) }
     }
 }

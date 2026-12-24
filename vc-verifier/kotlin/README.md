@@ -122,7 +122,8 @@ refer to the implementation classes for complete rules.
   `issue_date` not after `validFrom`
 * **Photo ID field checks (`PhotoIdValidator`)**, before the signature, for docType
   `org.iso.23220.photoid.1`: the 9 mandatory elements (when the namespace is fully shared), element
-  types, `issue_date` not after `validFrom`. Failures use `ERR_INVALID_PHOTO_ID_ELEMENT`
+  types, and `issue_date` not after `validFrom`. Mandatory-element and type failures use
+  `ERR_INVALID_PHOTO_ID_ELEMENT`; an issue date after `validFrom` uses `ERR_INVALID_ISSUE_DATE`
 * Field access uses a CBOR helper operator `DataItem["validFrom"]`
 * Exceptions thrown for any date inconsistencies
 * **Validation class:** `MsoMdocValidator`

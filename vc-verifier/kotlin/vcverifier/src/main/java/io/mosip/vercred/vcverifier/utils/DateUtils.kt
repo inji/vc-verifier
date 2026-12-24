@@ -140,9 +140,12 @@ object DateUtils {
      * fractional seconds are allowed, e.g. `2024-10-23T07:01:17.5+05:30`.
      *
      * The regex blocks a date-time with no zone, which [parseDate] would otherwise accept as UTC.
+     * The parser accepts at most nine fractional digits, so longer fractions are truncated in a
+     * temporary value used only for this check.
      */
     fun isRfc3339DateTime(dateString: String): Boolean {
-        return RFC_3339_DATE_TIME_PATTERN.matches(dateString) && parseDate(dateString) != null
+        if (!RFC_3339_DATE_TIME_PATTERN.matches(dateString)) return false
+        return parseDate(dateString.replace(EXCESS_FRACTION_DIGITS, "$1")) != null
     }
 
     fun isIsoFullDate(dateString: String): Boolean {
@@ -173,6 +176,7 @@ object DateUtils {
     private val MSO_DATE_TIME_PATTERN = Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$""")
     private val RFC_3339_DATE_TIME_PATTERN =
         Regex("""^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$""")
+    private val EXCESS_FRACTION_DIGITS = Regex("""(\.\d{9})\d+""")
     private val FULL_DATE_PATTERN = Regex("""^\d{4}-\d{2}-\d{2}$""")
 
 }
