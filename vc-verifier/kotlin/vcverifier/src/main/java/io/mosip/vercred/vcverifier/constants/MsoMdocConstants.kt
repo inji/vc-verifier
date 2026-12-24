@@ -39,4 +39,5 @@ internal object MsoMdocConstants {
     const val TAG_ENCODED_CBOR = 24L
     const val ISSUER_SIGNED = "issuerSigned"
     const val ISSUER_AUTH = "issuerAuth"
+    const val MSO_DEVICE_KEY_INFO = "deviceKeyInfo"
 }

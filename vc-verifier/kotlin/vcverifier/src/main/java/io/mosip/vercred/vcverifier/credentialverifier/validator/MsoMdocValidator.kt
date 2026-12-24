@@ -34,6 +34,7 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DIGEST_ID_MAX_EXCL
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.DOC_TYPE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.EXPECTED_UPDATE
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MDOC_VERSION_PATTERN
+import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.MSO_DEVICE_KEY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SIGNED
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALIDITY_INFO
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.VALUE_DIGESTS
@@ -92,7 +93,7 @@ class MsoMdocValidator(
             VERSION,
             DIGEST_ALGORITHM,
             VALUE_DIGESTS,
-            "deviceKeyInfo",
+            MSO_DEVICE_KEY_INFO,
             DOC_TYPE,
             VALIDITY_INFO
         )

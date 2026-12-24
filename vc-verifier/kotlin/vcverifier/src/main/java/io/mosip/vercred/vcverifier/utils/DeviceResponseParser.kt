@@ -30,15 +30,24 @@ internal class ReceivedDeviceResponse(
  * One `Document = { docType, issuerSigned, deviceSigned }` as received.
  *
  * @param issuerSignedBytes the encoded `IssuerSigned`, whose IssuerSignedItemBytes are hashed as received.
- * @param deviceNameSpacesBytes the encoded `DeviceNameSpacesBytes` (#6.24(bstr)), signed as received;
- *   null when `deviceSigned` has no `nameSpaces`.
  */
 internal class ReceivedDocument(
     val docType: String,
     val issuerSigned: Map,
     val issuerSignedBytes: ByteArray,
-    val deviceSigned: Map,
-    val deviceNameSpacesBytes: ByteArray?,
+    val deviceSigned: ReceivedDeviceSigned,
+)
+
+/**
+ * `DeviceSigned = { nameSpaces, deviceAuth }` as received.
+ *
+ * @param deviceAuth the decoded `deviceAuth`; null when it is missing.
+ * @param nameSpacesBytes the encoded `DeviceNameSpacesBytes` (#6.24(bstr)), exactly as received,
+ *   because the wallet signed these bytes; null when `nameSpaces` is missing.
+ */
+internal class ReceivedDeviceSigned(
+    val deviceAuth: DataItem?,
+    val nameSpacesBytes: ByteArray?,
 )
 
 /**
@@ -106,8 +115,10 @@ internal class DeviceResponseParser {
             docType = docType,
             issuerSigned = issuerSigned,
             issuerSignedBytes = issuerSignedBytes,
-            deviceSigned = deviceSigned,
-            deviceNameSpacesBytes = deviceNameSpacesBytes,
+            deviceSigned = ReceivedDeviceSigned(
+                deviceAuth = deviceSigned.getOrNull(DEVICE_SIGNED_DEVICE_AUTH),
+                nameSpacesBytes = deviceNameSpacesBytes,
+            ),
         )
     }
 

@@ -25,10 +25,10 @@ import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNAUTHORIZED_DEVICE_SIGNED_ELEMENT
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_MAC
 import io.mosip.vercred.vcverifier.constants.CredentialValidatorConstants.ERROR_MESSAGE_UNSUPPORTED_DEVICE_SIGNATURE_CRIT
-import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.SECP256R1
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.ERROR_CODE_VERIFICATION_FAILED
+import io.mosip.vercred.vcverifier.constants.CredentialVerifierConstants.EXCEPTION_DURING_VERIFICATION
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_AUTH_MAC
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_AUTH_SIGNATURE
-import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.DEVICE_SIGNED_DEVICE_AUTH
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.KEY_AUTHORIZATIONS_DATA_ELEMENTS
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_DEVICE_KEY
 import io.mosip.vercred.vcverifier.constants.DeviceResponseConstants.MSO_KEY_AUTHORIZATIONS
@@ -38,21 +38,16 @@ import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.SUPPORTED_COSE_ALG
 import io.mosip.vercred.vcverifier.constants.MsoMdocConstants.TAG_ENCODED_CBOR
 import io.mosip.vercred.vcverifier.data.VerificationResult
 import io.mosip.vercred.vcverifier.exception.ValidationException
+import io.mosip.vercred.vcverifier.keyResolver.getECR1PublicKeyFromHex
 import io.mosip.vercred.vcverifier.signature.impl.CoseSignatureVerifierImpl
 import io.mosip.vercred.vcverifier.utils.BoundedCborDecoder
 import io.mosip.vercred.vcverifier.utils.CborDataItemUtils.getOrNull
 import io.mosip.vercred.vcverifier.utils.MsoMdocSessionTranscript
-import io.mosip.vercred.vcverifier.utils.ReceivedDocument
-import org.bouncycastle.jce.ECNamedCurveTable
-import org.bouncycastle.jce.spec.ECNamedCurveSpec
-import java.security.KeyFactory
+import io.mosip.vercred.vcverifier.utils.ReceivedDeviceSigned
+import org.bouncycastle.util.encoders.Hex
 import java.security.PublicKey
-import java.security.spec.ECPoint
-import java.security.spec.ECPublicKeySpec
+import java.util.logging.Level
 import java.util.logging.Logger
-
-/** Data elements by namespace, then by element identifier. */
-internal typealias DataElements = kotlin.collections.Map<String, kotlin.collections.Map<String, DataItem>>
 
 // RFC 9052 / RFC 9053 COSE header and COSE_Key labels and values.
 private const val COSE_CRIT_HEADER_LABEL = 2L
@@ -63,7 +58,7 @@ private const val COSE_KEY_EC2_Y = -3L
 private const val COSE_KTY_EC2 = 2L
 private const val COSE_CRV_P256 = 1L
 private const val P256_COORDINATE_BYTES = 32
-private const val UNCOMPRESSED_POINT_PREFIX: Byte = 0x04
+private const val UNCOMPRESSED_POINT_PREFIX = "04"
 
 /**
  * The holder proof of one DeviceResponse `Document`: ISO 18013-5 §9.1.3, mdoc authentication with
@@ -75,31 +70,38 @@ internal class MsoMdocHolderProofVerifier {
 
     /**
      * Each step throws [ValidationException] with its own error code, which is returned as the result.
-     * The device-signed elements are checked but not returned.
+     * Any other exception is returned as a failed result too, so it never reaches the caller. The
+     * device-signed elements are checked but not returned.
      *
-     * @param document the document, as received.
-     * @param deviceKeyInfo `deviceKeyInfo` of the verified MSO; null when the MSO has none.
+     * @param deviceSigned the document's `deviceSigned`, as received.
+     * @param docType the document's `docType`, already checked against the MSO.
+     * @param deviceKeyInfo `deviceKeyInfo` of the verified MSO.
      * @param sessionTranscript the SessionTranscript of the flow, built by the caller.
      */
-    fun verify(document: ReceivedDocument, deviceKeyInfo: DataItem?, sessionTranscript: Array): VerificationResult {
+    fun verifyDeviceSigned(
+        deviceSigned: ReceivedDeviceSigned,
+        docType: String,
+        deviceKeyInfo: DataItem,
+        sessionTranscript: Array,
+    ): VerificationResult {
         try {
             // a. deviceKey from the MSO
-            val deviceKey = toPublicKey(deviceKeyInfo?.getOrNull(MSO_DEVICE_KEY))
+            val deviceKey = toPublicKey(deviceKeyInfo.getOrNull(MSO_DEVICE_KEY))
 
             // b. deviceAuth holds deviceSignature only (deviceMac -> unsupported), a detached ES256 COSE_Sign1
-            val deviceAuth = document.deviceSigned.getOrNull(DEVICE_SIGNED_DEVICE_AUTH) as? Map
+            val deviceAuth = deviceSigned.deviceAuth as? Map
                 ?: throw ValidationException(ERROR_MESSAGE_INVALID_DEVICE_AUTH, ERROR_CODE_INVALID_DEVICE_AUTH)
             validateDeviceSignatureOnly(deviceAuth)
             val deviceSignature: DataItem = deviceAuth.get(UnicodeString(DEVICE_AUTH_SIGNATURE))
             validateDeviceSignatureStructure(deviceSignature)
 
             // c. DeviceAuthenticationBytes from the SessionTranscript and the as-received device nameSpaces
-            val deviceNameSpacesBytes = document.deviceNameSpacesBytes ?: throw invalidDeviceNameSpaces()
-            val deviceNameSpaces = validateDeviceNameSpaces(document.deviceSigned, deviceNameSpacesBytes)
+            val nameSpacesBytes = deviceSigned.nameSpacesBytes ?: throw invalidDeviceNameSpaces()
+            val deviceSignedElements = validateDeviceNameSpaces(nameSpacesBytes)
             val deviceAuthenticationBytes = MsoMdocSessionTranscript.deviceAuthenticationBytes(
                 sessionTranscript,
-                document.docType,
-                deviceNameSpacesBytes,
+                docType,
+                nameSpacesBytes,
             )
 
             // d. deviceSignature verifies with deviceKey
@@ -108,10 +110,18 @@ internal class MsoMdocHolderProofVerifier {
             }
 
             // e. wallet-signed elements are allowed by keyAuthorizations
-            validateKeyAuthorizations(deviceNameSpaces, deviceKeyInfo)
+            validateKeyAuthorizations(deviceSignedElements, deviceKeyInfo)
             return VerificationResult(true, "", "")
         } catch (exception: ValidationException) {
+            logger.warning("Holder proof failed: ${exception.errorCode}")
             return VerificationResult(false, exception.errorMessage, exception.errorCode)
+        } catch (exception: Exception) {
+            logger.log(Level.WARNING, "Holder proof could not be checked", exception)
+            return VerificationResult(
+                false,
+                "$EXCEPTION_DURING_VERIFICATION${exception.message}",
+                ERROR_CODE_VERIFICATION_FAILED
+            )
         }
     }
 
@@ -133,13 +143,9 @@ internal class MsoMdocHolderProofVerifier {
         if (x == null || y == null || x.size != P256_COORDINATE_BYTES || y.size != P256_COORDINATE_BYTES) {
             throw invalidDeviceKey()
         }
-        val params = ECNamedCurveTable.getParameterSpec(SECP256R1)
         return try {
-            // decodePoint rejects a point that is not on the curve.
-            val point = params.curve.decodePoint(byteArrayOf(UNCOMPRESSED_POINT_PREFIX) + x + y)
-            val spec = ECNamedCurveSpec(SECP256R1, params.curve, params.g, params.n, params.h)
-            val ecPoint = ECPoint(point.affineXCoord.toBigInteger(), point.affineYCoord.toBigInteger())
-            KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(ecPoint, spec))
+            // The uncompressed point; decoding it rejects a point that is not on the curve.
+            getECR1PublicKeyFromHex(UNCOMPRESSED_POINT_PREFIX + Hex.toHexString(x + y))
         } catch (exception: Exception) {
             throw invalidDeviceKey()
         }
@@ -158,17 +164,13 @@ internal class MsoMdocHolderProofVerifier {
     }
 
     /**
-     * Checks `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces), and returns its elements:
+     * Checks `deviceSigned.nameSpaces` = #6.24(bstr .cbor DeviceNameSpaces), read from the bytes as
+     * received, and returns its element identifiers by namespace:
      * DeviceNameSpaces = { * NameSpace => { + DataElementIdentifier => DataElementValue } }.
      */
-    private fun validateDeviceNameSpaces(deviceSigned: Map, deviceNameSpacesBytes: ByteArray): DataElements {
-        val tagged = deviceSigned.getOrNull(NAME_SPACES) as? ByteString
+    private fun validateDeviceNameSpaces(nameSpacesBytes: ByteArray): kotlin.collections.Map<String, Set<String>> {
+        val tagged = decodeSingleOrNull(nameSpacesBytes, rejectDuplicateKeys = false) as? ByteString
         if (tagged == null || tagged.tag?.value != TAG_ENCODED_CBOR) {
-            throw invalidDeviceNameSpaces()
-        }
-        // The as-received bytes (which are signed over) must be the item that is parsed.
-        val rawItem = decodeSingleOrNull(deviceNameSpacesBytes, rejectDuplicateKeys = false) as? ByteString
-        if (rawItem == null || !rawItem.bytes.contentEquals(tagged.bytes)) {
             throw invalidDeviceNameSpaces()
         }
         val nameSpaces = decodeSingleOrNull(tagged.bytes, rejectDuplicateKeys = true) as? Map
@@ -176,19 +178,18 @@ internal class MsoMdocHolderProofVerifier {
 
         // CBOR keys that differ only by a tag are distinct map keys but convert to the same string:
         // reject them, so no element is silently dropped.
-        val result = linkedMapOf<String, kotlin.collections.Map<String, DataItem>>()
+        val result = linkedMapOf<String, Set<String>>()
         for (namespaceKey in nameSpaces.keys) {
             val namespace = (namespaceKey as? UnicodeString)?.string ?: throw invalidDeviceNameSpaces()
             if (namespace in result) throw invalidDeviceNameSpaces()
             val elements = nameSpaces.get(namespaceKey) as? Map
             if (elements == null || elements.keys.isEmpty()) throw invalidDeviceNameSpaces()
-            val elementValues = linkedMapOf<String, DataItem>()
+            val identifiers = linkedSetOf<String>()
             for (elementKey in elements.keys) {
                 val identifier = (elementKey as? UnicodeString)?.string ?: throw invalidDeviceNameSpaces()
-                if (identifier in elementValues) throw invalidDeviceNameSpaces()
-                elementValues[identifier] = elements.get(elementKey)
+                if (!identifiers.add(identifier)) throw invalidDeviceNameSpaces()
             }
-            result[namespace] = elementValues
+            result[namespace] = identifiers
         }
         return result
     }
@@ -227,16 +228,19 @@ internal class MsoMdocHolderProofVerifier {
      * ? "dataElements": { + NameSpace => [+ DataElementIdentifier] } }. A device-signed element is
      * allowed when its whole namespace is authorized, or the element itself is.
      */
-    private fun validateKeyAuthorizations(deviceNameSpaces: DataElements, deviceKeyInfo: DataItem?) {
-        if (deviceNameSpaces.isEmpty()) return
-        val keyAuthorizations = deviceKeyInfo?.getOrNull(MSO_KEY_AUTHORIZATIONS) as? Map
+    private fun validateKeyAuthorizations(
+        deviceSignedElements: kotlin.collections.Map<String, Set<String>>,
+        deviceKeyInfo: DataItem,
+    ) {
+        if (deviceSignedElements.isEmpty()) return
+        val keyAuthorizations = deviceKeyInfo.getOrNull(MSO_KEY_AUTHORIZATIONS) as? Map
         val authorizedNameSpaces = textValues(keyAuthorizations?.getOrNull(NAME_SPACES))
         val authorizedElements = keyAuthorizations?.getOrNull(KEY_AUTHORIZATIONS_DATA_ELEMENTS) as? Map
 
-        for ((namespace, elements) in deviceNameSpaces) {
+        for ((namespace, identifiers) in deviceSignedElements) {
             if (namespace in authorizedNameSpaces) continue
             val authorizedInNamespace = textValues(authorizedElements?.getOrNull(namespace))
-            if (!authorizedInNamespace.containsAll(elements.keys)) {
+            if (!authorizedInNamespace.containsAll(identifiers)) {
                 // The namespace comes from the wallet, so it is not logged.
                 logger.warning("A device-signed element is not authorized by keyAuthorizations")
                 throw ValidationException(

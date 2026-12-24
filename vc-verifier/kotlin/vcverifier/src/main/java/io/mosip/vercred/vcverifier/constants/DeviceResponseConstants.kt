@@ -2,7 +2,8 @@ package io.mosip.vercred.vcverifier.constants
 
 /**
  * ISO 18013-5 DeviceResponse and MSO keys used only for presentations. The keys shared with
- * mso_mdoc credentials (docType, documents, issuerSigned, issuerAuth, nameSpaces, version) are in
+ * mso_mdoc credentials (docType, documents, issuerSigned, issuerAuth, nameSpaces, version,
+ * deviceKeyInfo) are in
  * [MsoMdocConstants].
  */
 internal object DeviceResponseConstants {
@@ -11,7 +12,6 @@ internal object DeviceResponseConstants {
     const val DEVICE_SIGNED_DEVICE_AUTH = "deviceAuth"
     const val DEVICE_AUTH_SIGNATURE = "deviceSignature"
     const val DEVICE_AUTH_MAC = "deviceMac"
-    const val MSO_DEVICE_KEY_INFO = "deviceKeyInfo"
     const val MSO_DEVICE_KEY = "deviceKey"
     const val MSO_KEY_AUTHORIZATIONS = "keyAuthorizations"
     const val KEY_AUTHORIZATIONS_DATA_ELEMENTS = "dataElements"
